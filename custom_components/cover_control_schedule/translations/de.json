@@ -1,5 +1,8 @@
 {
   "selector": {
+    "calendar_rules": {
+      "fields": { "calendar": "Kalender", "target": "Dann gilt", "icon": "Symbol (optional)" }
+    },
     "presets": {
       "fields": { "position": "Position", "name": "Name (optional)", "icon": "Symbol (optional)" }
     },
@@ -62,16 +65,14 @@
           },
           "calendar_section": {
             "name": "Kalender",
-            "description": "Feiertage, Schulferien oder Urlaub aus Kalendern in Home Assistant berücksichtigen.",
+            "description": "Die Zentrale trägt ihre Kalender-Regeln hier ein. Du kannst sie für diese Jalousie ändern (z. B. anderer Ferienkalender); beim Speichern wird nachgefragt, wenn sie dann von der Zentrale abweicht.",
             "data": {
-              "free_day_calendars": "Freie Tage aus diesen Kalendern",
-              "free_day_plan": "An freien Tagen fahren wie am",
-              "profile_calendar": "Profile aus diesem Kalender"
+              "calendar_rules": "Kalender-Regeln dieser Jalousie",
+              "profile_calendar": "Profil per Terminname (optional)"
             },
             "data_description": {
-              "free_day_calendars": "Z. B. „Deutschland, NI“ (Feiertage) und „Schulferien Niedersachsen“. Jeder Tag mit einem Termin darin gilt als frei.",
-              "free_day_plan": "Meist Sonntag (lange schlafen) oder Samstag.",
-              "profile_calendar": "Ein Termin mit dem Namen eines Profils (z. B. „Urlaub“) schaltet dieses Profil ein, solange er läuft."
+              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Schulferien Niedersachsen → Profil: Ferien“. Fehlende Profile werden beim Speichern angelegt. Treffen mehrere Regeln zu, gilt die obere.",
+              "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen (z. B. „Urlaub“)."
             }
           },
           "display_section": {
@@ -98,14 +99,48 @@
           }
         }
       },
+      "deviation": {
+        "title": "Abweichung von der Zentrale",
+        "description": "Diese Jalousie hätte dann andere Kalender als die Zentrale.\n\n**Diese Jalousie:**\n{rules}\n\n**Zentrale:**\n{hub}",
+        "menu_options": {
+          "deviation_keep": "Abweichung speichern",
+          "deviation_hub": "Kalender der Zentrale übernehmen"
+        }
+      },
+      "hub_confirm": {
+        "title": "Kalender in alle Jalousien übernehmen?",
+        "description": "Die neuen Kalender-Regeln der Zentrale:\n{new}\n\nDiese Jalousien haben bisher andere Kalender als die Zentrale:\n\n{covers}",
+        "menu_options": {
+          "hub_overwrite_all": "Alle Jalousien überschreiben",
+          "hub_keep_deviations": "Abweichungen behalten, nur die übrigen anpassen"
+        }
+      },
       "hub": {
-        "title": "Positions-Taster für alle Jalousien",
-        "description": "Diese Taster erscheinen in allen Jalousie-Karten und in der Zentrale. Einzelne Jalousien können unter ihren eigenen Einstellungen abweichende Taster bekommen.",
-        "data": {
-          "presets": "Positions-Taster"
-        },
-        "data_description": {
-          "presets": "Prozent: 100 = ganz offen, 0 = ganz zu. Name und Symbol sind optional, z. B. „Lüften“ bei 30 %."
+        "title": "Zentrale: Einstellungen für alle Jalousien",
+        "description": "Was du hier einstellst, gilt für alle Jalousien. Einzelne Jalousien können in ihren eigenen Einstellungen abweichen.",
+        "sections": {
+          "hub_calendar_section": {
+            "name": "Kalender-Regeln",
+            "description": "An jedem Tag mit einem Termin im Kalender gilt das zugeordnete Profil, sonst das Grundprofil (z. B. „Normal“). Die Tage siehst du in den Karten unter „Nächste besondere Tage“ und in der Wochenübersicht.",
+            "data": {
+              "calendar_rules": "Kalender-Regeln für alle Jalousien",
+              "profile_calendar": "Profil per Terminname (optional)"
+            },
+            "data_description": {
+              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Urlaub → Profil: Urlaub“, „Schulferien Niedersachsen → Profil: Ferien“, „Deutschland, NI → Profil: Feiertag“. Fehlende Profile werden bei allen Jalousien als Kopie des Grundprofils angelegt; ihre Zeiten stellst du in der Karte ein. Treffen mehrere Regeln zu, gilt die obere.",
+              "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen. Meist reichen die Regeln oben."
+            }
+          },
+          "hub_presets_section": {
+            "name": "Positions-Taster",
+            "description": "Diese Taster erscheinen in allen Jalousie-Karten und in der Zentrale.",
+            "data": {
+              "presets": "Positions-Taster"
+            },
+            "data_description": {
+              "presets": "Prozent: 100 = ganz offen, 0 = ganz zu. Name und Symbol sind optional, z. B. „Lüften“ bei 30 %."
+            }
+          }
         }
       }
     }

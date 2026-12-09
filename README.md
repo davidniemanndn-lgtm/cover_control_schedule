@@ -25,12 +25,15 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 - **Schedule modes:** *Weekdays + weekend*, *Mon–Fri + Sat + Sun*, *Mon–Sat + Sun*, *Daily* or a **custom week plan** with its own times for every day.
 - **Triggers per day and event:** fixed **time**, **sun** (sunrise/sunset ± offset up to 6 h, between *at the earliest* and *at the latest*) or **illuminance** (lux threshold of an optional illuminance sensor, within the same time window). Example: Sunday open at 10:00 by time and close at sunset; Saturday the other way round. If the sensor is unavailable, the sun is used.
 - **Profiles:** e.g. *Normal*, *Vacation*, *Home office*. Switch with one tap, or give a profile a **period** (e.g. *Vacation 20.12.–27.12.*) to switch automatically.
-- **Calendars:** days off from any calendar (public holidays, school holidays) use the plan of another weekday; an event named like a profile switches to that profile.
+- **Calendar-based profiles:** choose *Calendar-based* and every day with an event in one of the hub's calendars (e.g. vacation, school holidays, public holidays) uses the assigned profile, otherwise *Normal*. Or pick a fixed profile and the calendars are ignored. The hub writes its calendar rules into every cover; single covers can differ (with a confirmation).
 - **Window and door contacts:** while a contact is open, the schedule does not close the cover (optionally only down to a vent position). Closing is caught up once all contacts are closed.
 - **Manual control always wins until the next event:** the automation keeps running; turn it off per cover if needed.
 - **Position buttons** (e.g. 25 %, 50 %, 75 %, 100 %), defined once in the hub or per cover.
 - **Cover card** in the look of the Prism dashboard: up/stop/down, position slider, position buttons (always or never, set in the card editor) and a schedule section with the **automation** switch (tap the chevron). Built once and only updated afterwards: no flickering buttons, no lost clicks.
-- **Hub card:** select several covers and switch automation, move them, switch/create/rename/delete profiles, set periods, set the schedule mode, view and copy week plans and set times for all at once.
+- **Hub card** (also as a popup from every cover card): select several covers and switch automation, move them, switch/create/rename/delete profiles, set the schedule mode, copy one profile or all profiles from a template cover, set times for all, export and import profiles as a JSON file. Every overwrite asks for confirmation first.
+- **Group card** (`custom:cover-control-group-card`): control several covers together, a collapsible overview with the position of every cover, an average slider, up/stop/down and position buttons. No schedules.
+- **Cover entity *All covers (hub)*** (`cover.alle_jalousien_zentrale`): opens, closes, stops or sets all covers with a schedule at once, e.g. for Alexa or Google.
+- **Colours:** icon colour (default blue) and text colour (default white) can be set in every card editor.
 - **German and English.**
 
 ---
@@ -64,19 +67,17 @@ The cards are part of the integration and load automatically. No Lovelace resour
 | | Only move down to | 0 % = don't move while a contact is open. Otherwise move only down to this position (vent gap). |
 | **Illuminance** | Illuminance sensor | Enables the *Illuminance* trigger and the lux thresholds. If unavailable, sunrise/sunset is used. |
 | | Illuminance must persist for | Minutes above/below the threshold before the cover moves (default 5, up to 6 h). |
-| **Calendars** | Days off from these calendars | Any calendar in Home Assistant, e.g. public holidays (*Holiday* integration) and school holidays (*Remote calendar*). Every day with an event counts as a day off. |
-| | On days off move like on | Weekday whose plan is used on days off (default Sunday). Days off are marked in the week overview. |
-| | Profiles from this calendar | An event named like a profile (e.g. *Vacation*) switches to that profile while it is running. |
+| **Calendars** | Own calendar rules | Off (default) = the hub's calendar rules apply. On = this cover uses its own rules (calendar → profile or weekday plan). |
 | **Display** | Opening/closing swapped | For covers that report *closing* while opening (and vice versa): the right button lights up and the status text is correct. Commands, position and schedule stay unchanged. |
 | **Position buttons** | Own position buttons | Use own buttons instead of the hub's. |
 
-3. **Configure the hub** to define the position buttons for all covers.
+3. **Configure the hub** to define the **calendar rules** and the position buttons for **all** covers. Calendar rules: per calendar the profile (or weekday plan) that applies on days with an event, e.g. *Vacation → Vacation*, *School holidays → School holidays*, *Public holidays → Holiday*; the upper rule wins; days without an event use the base profile (e.g. *Normal*). Missing profiles are created for all covers as a copy of the base profile.
 
 ### Public and school holidays
 
 - Public holidays: add the core **Holiday** integration (country *Germany*, optionally a state). It provides a calendar such as `calendar.deutschland_ni`.
 - School holidays: add the core **Remote calendar** integration with an ICS feed, e.g. `https://www.feiertage-deutschland.de/kalender-download/ics/schulferien-niedersachsen.ics` (one file per state: `schulferien-bayern.ics`, `schulferien-nordrhein-westfalen.ics`, …).
-- Then select these calendars under *Calendars → Days off from these calendars*.
+- Then add them as calendar rules in the hub (*Cover Control & Schedule – Hub → Configure → Calendar rules*). A local calendar (core *Local calendar* integration) works well for vacations.
 
 ### How the times work
 
@@ -109,12 +110,12 @@ show_week: true         # week overview in the schedule section
 show_next: true         # "· opens 07:30" in the subtitle
 card_style: prism_auto  # prism_auto (light/dark like HA, default) | prism (dark) | prism_light
 invert: false           # only for covers without a schedule: opening/closing reported the other way round
-hub_button: false       # button below the card that opens the hub as a popup
+hub_button: true        # button below the card that opens the hub as a popup (default on)
 ```
 
 - **Tap the chevron** (top right) to open the schedule. The automation switch is at the top of the schedule.
 - A small **calendar icon** top right is blue while the automation of this cover is on, grey while it is off. Contacts are shown next to it as door/window icons.
-- With `hub_button: true` a button below the card opens the **hub as a popup** (close with ✕, Esc or a tap outside).
+- While the schedule is expanded, a button opens the **hub as a popup** (turn off with `hub_button: false`) (close with ✕, Esc or a tap outside).
 - While moving the subtitle shows the position, e.g. *Opening … 45 %*. The position button closest to the current position (within 8 %) is highlighted.
 - **Long press / right click** on the title opens the more-info dialog.
 
@@ -136,6 +137,23 @@ show_times: true
 ```
 
 ---
+### Group card
+
+```yaml
+type: custom:cover-control-group-card
+title: All covers          # optional
+entities:                  # order = order in the overview
+  - cover.living_room_blind
+  - cover.kitchen_blind
+show_bar: true             # overview with one circle per cover (percent, name); collapsible
+bar_open: false            # overview open on first load (afterwards remembered per device)
+show_presets: true
+hide_slider: false
+card_style: prism_auto
+```
+
+The slider shows the average position; dragging it moves all covers. Up/stop/down and the position buttons act on all covers of the card.
+
 
 ## Entities (per cover)
 

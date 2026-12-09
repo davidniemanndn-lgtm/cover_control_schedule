@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.8";
+  const VERSION = "2026.12.16";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -22,7 +22,18 @@
       cell_hint: "Symbol antippen: Uhrzeit → Sonne → Helligkeit", unchanged: "unverändert", tomorrow: "morgen",
       contact_open: "offen", contact_closed: "geschlossen",
       lux_hub_hint: "Lux-Schwelle in der Jalousie-Karte",
-      free_today: "Heute frei ({n}): Plan von {d}", from_calendar: "Kalender",
+      free_today: "Heute frei ({n}): Plan von {d}", from_calendar: "Kalender", special_days: "Nächste besondere Tage",
+      tomorrow_cap: "Morgen", applies: "Es gilt", edit_profile: "Profil bearbeiten",
+      close: "Schließen", all_profiles: "alle Profile", backup: "Sichern & Laden", export: "Profile exportieren", import: "Profile importieren",
+      backup_hint: "Export speichert alle Profile der ausgewählten Jalousien als Datei. Import liest sie für die ausgewählten Jalousien wieder ein.",
+      confirm_title: "Wirklich überschreiben?", overwrite: "Überschreiben",
+      confirm_mode: "Der Zeitplan-Modus „{m}“ wird bei {n} Jalousien gesetzt:\n{list}",
+      confirm_copy: "{what} von „{src}“ überschreibt die Zeitpläne von {n} Jalousien:\n{list}",
+      confirm_times: "Die Zeiten werden bei {n} Jalousien überschrieben:\n{list}",
+      confirm_import: "Die Profile von {n} Jalousien werden mit der Sicherung überschrieben:\n{list}",
+      import_error: "Die Datei ist keine Sicherung von Cover Control & Schedule.", import_none: "In der Datei steht keine der ausgewählten Jalousien.", applies_now: "gilt gerade", calendar_based: "Kalenderbasiert",
+      calendar_based_hint: "Steht ein Termin in einem Kalender der Zentrale (Urlaub, Ferien, Feiertag), gilt das zugehörige Profil, sonst „{p}“.",
+      fixed_hint: "Festes Profil: Kalender werden ignoriert.",
       auto_on_hint: "An – die Jalousie fährt nach diesem Zeitplan", auto_off_hint: "Aus – der Zeitplan fährt die Jalousie nicht",
       trig_open_sun: "Sonnenaufgang", trig_close_sun: "Sonnenuntergang",
       groups: { wd: "Mo–Fr", we: "Sa–So", sa: "Samstag", ms: "Mo–Sa", su: "Sonntag", all: "Täglich",
@@ -56,7 +67,18 @@
       cell_hint: "Tap the icon: time → sun → illuminance", unchanged: "unchanged", tomorrow: "tomorrow",
       contact_open: "open", contact_closed: "closed",
       lux_hub_hint: "lux threshold in the cover card",
-      free_today: "Day off today ({n}): plan of {d}", from_calendar: "calendar",
+      free_today: "Day off today ({n}): plan of {d}", from_calendar: "calendar", special_days: "Next special days",
+      tomorrow_cap: "Tomorrow", applies: "Applies", edit_profile: "Edit profile",
+      close: "Close", all_profiles: "all profiles", backup: "Backup & restore", export: "Export profiles", import: "Import profiles",
+      backup_hint: "Export saves all profiles of the selected covers to a file. Import reads them back for the selected covers.",
+      confirm_title: "Really overwrite?", overwrite: "Overwrite",
+      confirm_mode: "Schedule mode “{m}” will be set for {n} covers:\n{list}",
+      confirm_copy: "{what} of “{src}” overwrites the schedules of {n} covers:\n{list}",
+      confirm_times: "The times of {n} covers will be overwritten:\n{list}",
+      confirm_import: "The profiles of {n} covers will be overwritten with the backup:\n{list}",
+      import_error: "This file is not a Cover Control & Schedule backup.", import_none: "The file contains none of the selected covers.", applies_now: "applies now", calendar_based: "Calendar-based",
+      calendar_based_hint: "If a hub calendar has an event (vacation, school holidays, public holiday), its profile applies, otherwise “{p}”.",
+      fixed_hint: "Fixed profile: calendars are ignored.",
       auto_on_hint: "On – the cover moves on this schedule", auto_off_hint: "Off – the schedule does not move the cover",
       trig_open_sun: "Sunrise", trig_close_sun: "Sunset",
       groups: { wd: "Mon–Fri", we: "Sat–Sun", sa: "Saturday", ms: "Mon–Sat", su: "Sunday", all: "Daily",
@@ -139,6 +161,21 @@
     { value: "prism", label: "Prism dunkel" },
     { value: "prism_light", label: "Prism hell" },
   ] } } };
+
+  // Farben im Karten-Editor (Farbwähler, gespeichert als [r, g, b]); leer = Standard
+  const COLOR_FIELDS = [
+    { type: "grid", name: "", schema: [
+      { name: "icon_color", selector: { color_rgb: {} } },
+      { name: "text_color", selector: { color_rgb: {} } },
+    ] },
+  ];
+  const rgb = (c) => (Array.isArray(c) && c.length === 3 ? `rgb(${c.map(Number).join(",")})` : typeof c === "string" && c ? c : null);
+  /** Symbolfarbe ersetzt das Blau (--pz-blue/-ink), Textfarbe die Schrift (--pz-text). */
+  function applyColors(el, cfg) {
+    const ic = rgb(cfg?.icon_color), tx = rgb(cfg?.text_color);
+    for (const v of ["--pz-blue", "--pz-blue-ink", "--pz-blue-2"]) ic ? el.style.setProperty(v, ic) : el.style.removeProperty(v);
+    tx ? el.style.setProperty("--pz-text", tx) : el.style.removeProperty("--pz-text");
+  }
 
   function allSchedules(hass) {
     const out = [];
@@ -388,11 +425,17 @@
     .pill { font-size: 0.72rem; color: var(--pz-muted); white-space: nowrap; }
 
     /* Wochenübersicht: eingelassener Rahmen, Vergangenes dezent abgedunkelt, Uhrzeit-Schildchen */
-    .week { display: grid; grid-template-columns: 22px 1fr; gap: 4px 6px; align-items: center; font-size: 0.68rem;
+    .week { display: grid; grid-template-columns: 38px 1fr; gap: 4px 6px; align-items: center; font-size: 0.68rem;
       padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
     .week .d { color: var(--pz-muted); }
     .week .d.today { color: var(--pz-blue-ink); font-weight: 700; }
-    .week .d.free { color: var(--pz-amber); font-weight: 700; text-decoration: underline dotted; }
+    .week .d.free { color: var(--pz-amber); display: flex; align-items: center; gap: 2px; }
+    .week .d.free ha-icon { --mdc-icon-size: 15px; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--pz-amber) 70%, transparent)); }
+    .special { display: grid; gap: 6px; margin-top: 8px; }
+    .special .it { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); font-size: 0.78rem; }
+    .special .it ha-icon { --mdc-icon-size: 17px; color: var(--pz-amber); }
+    .special .it .dt { color: var(--pz-muted); min-width: 86px; }
+    .special .it .pf { margin-left: auto; color: var(--pz-blue-ink); white-space: nowrap; }
     .week .track { position: relative; height: 18px; border-radius: 6px; overflow: hidden; background: var(--pz-inset-bg); }
     .week .o { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(14, 165, 233, 0.75), rgba(56, 189, 248, 0.9));
       display: flex; align-items: center; justify-content: center; color: #fff; white-space: nowrap; overflow: hidden; font-weight: 600; }
@@ -439,7 +482,8 @@
       }
       if (i < todayIdx) inner += `<div class="past" style="width:100%"></div>`;
       if (i === todayIdx) inner += `<div class="past" style="width:${nowPct}%"></div><div class="now" style="left:${nowPct}%"></div>`;
-      html += `<div class="d ${i === todayIdx ? "today" : ""} ${d.free ? "free" : ""}" ${d.free ? `title="${esc(d.free)}"` : ""}>${t.days_short[i]}</div><div class="track">${inner}</div>`;
+      const tip = d.free ? esc(d.free.name + (d.free.profile ? ` → ${d.free.profile}` : "")) : "";
+      html += `<div class="d ${i === todayIdx ? "today" : ""} ${d.free ? "free" : ""}" ${d.free ? `title="${tip}"` : ""}>${t.days_short[i]}${d.free ? `<ha-icon icon="${esc(d.free.icon || "mdi:calendar-star")}"></ha-icon>` : ""}</div><div class="track">${inner}</div>`;
     });
     return html + `</div>`;
   }
@@ -522,9 +566,12 @@
       // freie Tage (Feiertage, Ferien aus den Kalendern) nutzen den Plan des eingestellten Wochentags
       const iso = (() => { const x = weekDate(i); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
       const free = attrs?.free_days?.[iso];
-      const cell = profile.times[groupFor(profile.mode, free ? Number(attrs.free_day_plan ?? 6) : i)] || { open: "07:00", close: "20:00" };
-      const o = cellPlan(profile, cell, "open", hass, weekDate(i));
-      const c = cellPlan(profile, cell, "close", hass, weekDate(i));
+      // Kalender-Regel: anderes Profil oder Plan eines anderen Wochentags für diesen Tag
+      const useProf = free?.profile && attrs?.profiles?.[free.profile] ? attrs.profiles[free.profile] : profile;
+      const wd = free && free.plan !== null && free.plan !== undefined ? Number(free.plan) : i;
+      const cell = useProf.times[groupFor(useProf.mode, wd)] || { open: "07:00", close: "20:00" };
+      const o = cellPlan(useProf, cell, "open", hass, weekDate(i));
+      const c = cellPlan(useProf, cell, "close", hass, weekDate(i));
       const d = { open: o.at, close: c.at, open_sun: o.trig === "sun", close_sun: c.trig === "sun" };
       if (free) d.free = free;
       if (o.window) d.open_window = o.window;
@@ -559,7 +606,7 @@
     static getStubConfig(hass) {
       const sched = allSchedules(hass)[0];
       const cover = sched?.attributes.cover_entity || Object.keys(hass?.states || {}).find((e) => e.startsWith("cover.")) || "cover.example";
-      return { entity: cover };
+      return { entity: cover, hub_button: true };
     }
 
     static getConfigForm() {
@@ -569,6 +616,7 @@
           { name: "name", selector: { text: {} } },
           { name: "icon", selector: { icon: {} } },
           STYLE_FIELD,
+          ...COLOR_FIELDS,
           {
             type: "grid", name: "", schema: [
               { name: "show_presets", selector: { boolean: {} } },
@@ -581,7 +629,7 @@
           },
         ],
         computeLabel: (s) => ({
-          entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design",
+          entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design", icon_color: "Farbe Symbole (Standard blau)", text_color: "Farbe Text (Standard weiß)",
           hide_slider: "Positionslinie ausblenden", show_presets: "Positions-Taster anzeigen",
           show_week: "Wochenübersicht im Zeitplan", show_next: "Nächste Fahrt im Untertitel", invert: "Öffnet/Schließt vertauscht (ohne Zeitplan)", hub_button: "Taster Zentrale (Popup)",
         }[s.name]),
@@ -591,7 +639,8 @@
     setConfig(config) {
       if (!config?.entity) throw new Error("entity fehlt / missing");
       const old = this._config;
-      this._config = { hide_slider: false, show_presets: true, show_week: true, show_next: true, ...config };
+      // Taster „Zentrale (Popup)“ standardmäßig an; im Editor abschaltbar
+      this._config = { hide_slider: false, show_presets: true, show_week: true, show_next: true, hub_button: true, ...config };
       if (old && old.entity !== this._config.entity) { this._draft = null; this._panelSig = ""; }
       if (this._built) { this._rebuildChips(); this._update(true); }
     }
@@ -723,6 +772,7 @@
       if (this._els.icon.getAttribute("icon") !== icon) this._els.icon.setAttribute("icon", icon);
       this._els.card.classList.toggle("is-open", pos > 0);
       this._els.card.classList.toggle("light", isLight(this._config.card_style, this._hass));
+      applyColors(this._els.card, this._config);
 
       let status;
       if (!cover || state === "unavailable") status = t.unavailable;
@@ -759,7 +809,8 @@
       // Pfeil oben rechts klappt die Zeitsteuerung auf (nur mit Zeitplan)
       this._els.panelToggle.classList.toggle("hidden", !a);
       // Taster für die Zentrale als Popup (Option „hub_button“)
-      this._els.hubRow.classList.toggle("hidden", !this._config.hub_button);
+      // nur bei aufgeklappter Zeitsteuerung
+      this._els.hubRow.classList.toggle("hidden", !this._config.hub_button || !this._panelOpen);
       this._els.hubLabel.textContent = t.hub_title;
       this._els.panelToggle.classList.toggle("rot", this._panelOpen);
       // Kalender-Symbol neben dem Pfeil: blau = Automatik an, grau = aus
@@ -806,7 +857,7 @@
     // ------------------------------------------------------------ Zeitplan-Bereich
     _panelSignature() {
       const a = this._sched?.attributes || {};
-      return JSON.stringify([a.profiles, a.base_profile, a.active_profile, a.automation, a.contacts_open, a.pending_close,
+      return JSON.stringify([a.profiles, a.base_profile, a.active_profile, a.automation, a.contacts_open, a.pending_close, a.special_upcoming, a.free_days, a.profile_source,
         a.today, a.week, this._draftName, this._form, this._dirty ? this._draft : null, lang(this._hass)]);
     }
 
@@ -828,6 +879,8 @@
       this._ensureDraft();
       const sig = this._panelSignature();
       if (!force && sig === this._panelSig) return;
+      // Während ungespeicherter Änderungen nicht von außen neu zeichnen (sonst gehen Klicks/Eingaben verloren)
+      if (!force && this._dirty) return;
       // Nicht neu zeichnen, während ein Eingabefeld den Fokus hat (Tippen würde unterbrochen)
       const focused = this.shadowRoot.activeElement;
       if (!force && focused && panel.contains(focused) && ["INPUT", "SELECT"].includes(focused.tagName)) return;
@@ -866,11 +919,17 @@
             <div class="row"><span class="lab">${t.latest}</span><input type="time" data-key="${kind}_latest" value="${esc(d[`${kind}_latest`])}"></div>`;
         }
         if (lux) extra += `<div class="muted">${fmt(t.lux_hint, { d: a.lux_delay ?? 5 })}</div>`;
-        const today = isOpen ? a.today.open : a.today.close;
+        // erledigt oder vorbei: Zeit von morgen zeigen
+        const evT = isOpen ? a.today.open : a.today.close;
+        const endT = evT.window ? evT.window[1] : evT.at;
+        const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+        const past = a.done?.[kind] || toMin(endT) <= nowM;
+        const today = past && a.tomorrow ? (isOpen ? a.tomorrow.open : a.tomorrow.close) : evT;
+        const dayLbl = past && a.tomorrow ? t.tomorrow_cap : t.today;
         return `
           <div class="sect">
             <div class="sect-title"><ha-icon icon="${isOpen ? "mdi:weather-sunset-up" : "mdi:weather-sunset-down"}"></ha-icon>${isOpen ? t.open_ev : t.close_ev}
-              <span class="sub">${t.today}: ${esc(today.window?.join("–") || today.at)}</span></div>
+              <span class="sub">${dayLbl}: ${esc(today.window?.join("–") || today.at)}</span></div>
             <div class="row"><span class="lab">${t.position}</span>${stepper(`${kind}_position`, d[`${kind}_position`], " %", 5)}</div>
             ${extra}
           </div>`;
@@ -928,7 +987,7 @@
       panel.innerHTML = `
         <div class="sect">
           <div class="sect-title"><ha-icon icon="mdi:calendar-clock"></ha-icon>${t.schedule}
-            <span class="sub">${t.active_profile}: ${esc(a.active_profile)}${a.calendar_profile ? ` (${t.from_calendar})` : ""}</span></div>
+            <span class="sub">${t.active_profile}: ${esc(a.active_profile)}${["calendar", "rule"].includes(a.profile_source) ? ` (${t.from_calendar})` : a.profile_source === "period" ? ` (${t.period})` : ""}</span></div>
           <div class="auto-box ${a.automation ? "on" : ""}" data-act="auto">
             <div class="ab-icon"><ha-icon icon="${a.automation ? "mdi:calendar-clock" : "mdi:calendar-remove-outline"}"></ha-icon></div>
             <div class="ab-text"><div class="ab-title">${t.automation}</div>
@@ -936,12 +995,20 @@
             <div class="toggle ${a.automation ? "on" : ""}"></div>
           </div>
           ${contactsLine}
-          ${(() => { const iso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); const f = a.free_days?.[iso]; return f ? `<div class="muted" style="color:var(--pz-blue-ink)">${fmt(t.free_today, { n: esc(f), d: t.groups["d" + (a.free_day_plan ?? 6)] })}</div>` : ""; })()}
-          <div class="lab-line">${t.profile}</div>
+          <div class="lab-line">${t.applies}</div>
+          <div class="row" style="margin-top:4px">
+            <select data-act="apply-mode">
+              <option value="__calendar__" ${a.calendar_mode ? "selected" : ""}>📅 ${t.calendar_based}</option>
+              ${names.map((n) => `<option value="${esc(n)}" ${!a.calendar_mode && n === a.base_profile ? "selected" : ""}>${esc(n)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="muted">${a.calendar_mode ? fmt(t.calendar_based_hint, { p: esc(a.fallback_profile || "Normal") }) : t.fixed_hint}</div>
+          ${a.calendar_mode ? this._specialHtml(a, t) : ""}
+          <div class="lab-line">${t.edit_profile}</div>
           <div class="row">
             <select data-act="profile">${names.map((n) => `<option value="${esc(n)}" ${n === this._draftName ? "selected" : ""}>${esc(n)}${a.profiles[n].period ? ` (${a.profiles[n].period.start.slice(8, 10)}.${a.profiles[n].period.start.slice(5, 7)}.–${a.profiles[n].period.end.slice(8, 10)}.${a.profiles[n].period.end.slice(5, 7)}.)` : ""}</option>`).join("")}</select>
-            ${isBase ? `<span class="pill">${t.base_hint}</span>` : period ? "" : `<div class="btn" data-act="activate" style="padding:0 12px;height:36px">${t.activate}</div>`}
-            ${isActive && !isBase ? `<span class="pill">${t.active}</span>` : ""}
+
+            ${isActive ? `<span class="pill">${t.applies_now}</span>` : ""}
           </div>
           <div class="icon-row">
             <div class="mini-btn" data-act="form-new" title="${t.new_profile}"><ha-icon icon="mdi:plus"></ha-icon></div>
@@ -971,6 +1038,17 @@
     }
 
     /** Änderung merken. Der Speichern-Taster wird dabei nie ersetzt (sonst ginge der Klick verloren). */
+    /** „Nächste besondere Tage“ aus den Kalender-Regeln (Ferien, Feiertage, Urlaub …). */
+    _specialHtml(a, t) {
+      const list = a.special_upcoming || [];
+      if (!list.length) return "";
+      const d = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+      return `<div class="lab-line">${t.special_days}</div><div class="special">${list.map((s) => `
+        <div class="it"><ha-icon icon="${esc(s.icon || "mdi:calendar-star")}"></ha-icon>
+          <span class="dt">${s.start === s.end ? d(s.start) : `${d(s.start)}–${d(s.end)}`}</span><span>${esc(s.name)}</span>
+          <span class="pf">${s.profile ? `→ ${esc(s.profile)}` : s.plan !== null && s.plan !== undefined ? `→ ${t.groups["d" + s.plan]}` : ""}</span></div>`).join("")}</div>`;
+    }
+
     _markDirty(rerender) {
       this._dirty = true;
       if (rerender) { this._renderPanel(true); return; }
@@ -1002,6 +1080,7 @@
           this._els.panel.classList.toggle("show", this._panelOpen);
           if (this._panelOpen) this._renderPanel(true);
           this._els.panelToggle.classList.toggle("rot", this._panelOpen);
+          this._els.hubRow.classList.toggle("hidden", !this._config.hub_button || !this._panelOpen);
           break;
         case "auto":
           e.stopPropagation();
@@ -1099,6 +1178,11 @@
       const el = e.composedPath()[0];
       if (!el?.dataset) return;
       if (el.tagName === "INPUT" && (el.dataset.time || el.dataset.key)) { this._onInput(e); return; }
+      if (el.dataset.act === "apply-mode") {
+        // „Es gilt“: Kalenderbasiert oder festes Profil, sofort übernehmen
+        this._svc("set_profile", { profile: el.value });
+        return;
+      }
       if (el.dataset.act === "profile") {
         this._draftName = el.value; this._dirty = false; this._draft = null; this._form = null;
         this._renderPanel(true);
@@ -1155,9 +1239,10 @@
         "display:flex;align-items:center;justify-content:center;color:#f4f4f5;background:#27272a;" +
         "box-shadow:0 4px 12px rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.12);";
       const hub = document.createElement("cover-control-schedule-hub-card");
-      hub.setConfig({ start_collapsed: false, card_style: this._config.card_style });
+      hub.setConfig({ start_collapsed: false, popup: true, card_style: this._config.card_style, icon_color: this._config.icon_color, text_color: this._config.text_color });
       hub.hass = this._hass;
-      box.append(hub, close);
+      box.append(hub);
+      hub.addEventListener("ccs-close-popup", () => shut());
       overlay.append(box);
       const shut = () => {
         document.removeEventListener("keydown", onKey);
@@ -1279,6 +1364,10 @@
           .list { display: grid; gap: 8px; }
           .result { margin-top: 10px; color: var(--pz-blue-ink); font-size: 0.78rem; }
           .grpchips { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; flex: 1; }
+          .confirm-wrap { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
+          .confirm { width: 100%; max-width: 420px; padding: 16px; border-radius: 22px; color: var(--pz-text); border: 1px solid var(--pz-ring);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.12)), var(--pz-base); box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.7); }
+          .confirm .sect-title ha-icon { color: var(--pz-amber); filter: none; }
           .icon-box.auto-on { color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset); border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent); }
           .icon-box.auto-on ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
         </style><div class="card"></div>`;
@@ -1291,6 +1380,7 @@
         this._root.addEventListener("contextmenu", (e) => { if (e.composedPath().some((n) => n.dataset?.prof)) e.preventDefault(); });
       }
       this._root.classList.toggle("light", isLight(this._config.card_style, this._hass));
+      applyColors(this._root, this._config);
       const focused = this.shadowRoot.activeElement;
       if (!force && focused && ["INPUT", "SELECT"].includes(focused.tagName)) return;
 
@@ -1300,13 +1390,13 @@
       const presets = hub?.attributes.presets || [];
       const title = this._config.title || t.hub_title;
       const header = `
-        <div class="header" data-act="collapse" style="cursor:pointer;margin-bottom:${this._collapsed ? 0 : 16}px">
+        <div class="header" ${this._config.popup ? "" : `data-act="collapse" style="cursor:pointer;margin-bottom:${this._collapsed ? 0 : 16}px"`}>
           <div class="icon-box ${scheds.some((s) => s.attributes.automation) ? "auto-on" : ""}" title="${scheds.some((s) => s.attributes.automation) ? t.auto_on : t.auto_off}"><ha-icon icon="mdi:window-shutter-cog"></ha-icon></div>
           <div class="info"><div class="title">${esc(title)}</div>
             <div class="subtitle">${fmt(t.selected, { n: sel.length, m: scheds.length })}</div></div>
-          <div class="hdr-right"><div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div></div>
+          <div class="hdr-right">${this._config.popup ? `<div class="mini-btn" data-act="close-popup" title="${t.close}"><ha-icon icon="mdi:close"></ha-icon></div>` : `<div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div>`}</div>
         </div>`;
-      if (this._collapsed) { this._root.innerHTML = header; return; }
+      if (this._collapsed && !this._config.popup) { this._root.innerHTML = header; return; }
 
       const coverChips = scheds.map((s) => {
         const a = s.attributes;
@@ -1315,7 +1405,7 @@
         return `<div class="chip cv ${on ? "sel" : ""}" data-act="toggle-cover" data-cover="${esc(a.cover_entity)}">
           <div class="n"><ha-icon class="ck" icon="${on ? "mdi:checkbox-marked-circle" : "mdi:checkbox-blank-circle-outline"}"></ha-icon><span>${esc(this._name(s))}</span>
             ${a.automation ? `<ha-icon icon="mdi:calendar-clock" style="color:var(--pz-blue-ink);--mdc-icon-size:14px"></ha-icon>` : ""}</div>
-          <div class="s">${esc(a.active_profile)} · ${coverPos(c)} %</div></div>`;
+          <div class="s">${(() => { const n = new Date(); const iso = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; const f = a.free_days?.[iso]; return f ? `<ha-icon icon="${esc(f.icon || "mdi:calendar-star")}" title="${esc(f.name)}" style="--mdc-icon-size:12px;color:var(--pz-amber);vertical-align:-1px"></ha-icon> ` : ""; })()}${esc(a.active_profile)} · ${coverPos(c)} %</div></div>`;
       }).join("");
 
       let body = `
@@ -1349,7 +1439,8 @@
           const counts = new Map();
           sel.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => counts.set(n, (counts.get(n) || 0) + 1)));
           const rows = [...counts.entries()].map(([n, cnt]) => {
-            const activeIn = sel.filter((s) => s.attributes.active_profile === n).length;
+            // hervorgehoben = als festes Profil gewählt (bei „Kalenderbasiert“ nicht)
+            const activeIn = sel.filter((s) => !s.attributes.calendar_mode && s.attributes.base_profile === n).length;
             const per = sel.map((s) => s.attributes.profiles[n]?.period).find(Boolean);
             const cls = activeIn === sel.length ? "all" : activeIn ? "some" : "";
             let row = `<div class="chip prof ${cls}" data-prof="${esc(n)}" data-act="prof">
@@ -1378,7 +1469,7 @@
             return row;
           }).join("");
           body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-star"></ha-icon>${t.profiles}</div>
-            <div class="list">${rows}
+            <div class="list">${(() => { const on = sel.filter((s) => s.attributes.calendar_mode).length; return `<div class="chip prof ${on === sel.length ? "all" : on ? "some" : ""}" data-act="prof-cal"><span><ha-icon icon="mdi:calendar-sync" style="--mdc-icon-size:16px;vertical-align:-3px"></ha-icon> ${t.calendar_based}</span><span class="c">${on}/${sel.length}</span></div>`; })()}${rows}
               ${this._menu === "__new__"
                 ? `<div class="inline-form"><input type="text" data-form="name" placeholder="${t.name}">
                     <div class="btn primary" data-act="m-new-ok" style="padding:0 12px">${t.ok}</div>
@@ -1397,13 +1488,14 @@
         if (this._config.show_week) {
           const opts = [];
           scheds.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => opts.push([`${s.attributes.cover_entity}|${n}`, `${this._name(s)} · ${n}${n === s.attributes.active_profile ? ` (${t.active})` : ""}`])));
+          scheds.forEach((s) => opts.push([`${s.attributes.cover_entity}|*`, `${this._name(s)} · ${t.all_profiles}`]));
           if (!opts.find((o) => o[0] === this._planOf)) {
             const s0 = sel[0].attributes;
             this._planOf = `${s0.cover_entity}|${s0.active_profile}`;
           }
           const [pc, pn] = this._planOf.split("|");
           const ps = scheds.find((s) => s.attributes.cover_entity === pc);
-          const prof = ps?.attributes.profiles[pn];
+          const prof = ps?.attributes.profiles[pn === "*" ? ps.attributes.active_profile : pn];
           const targets = new Set();
           sel.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => targets.add(n)));
           body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-week"></ha-icon>${t.week_plan}
@@ -1447,6 +1539,20 @@
             <div class="actions"><div class="btn primary" data-act="times-set">${t.set}</div></div></div>`;
         }
       }
+      if (sel.length) {
+        body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:content-save-cog-outline"></ha-icon>${t.backup}</div>
+          <div class="controls" style="grid-template-columns:1fr 1fr">
+            <div class="btn" data-act="export"><ha-icon icon="mdi:download"></ha-icon>${t.export}</div>
+            <div class="btn" data-act="import"><ha-icon icon="mdi:upload"></ha-icon>${t.import}</div></div>
+          <input type="file" accept="application/json,.json" data-ctl="import-file" style="display:none">
+          <div class="muted" style="margin-top:6px">${t.backup_hint}</div></div>`;
+      }
+      if (this._confirm) {
+        body += `<div class="confirm-wrap"><div class="confirm"><div class="sect-title"><ha-icon icon="mdi:alert-outline"></ha-icon>${t.confirm_title}</div>
+          <div style="white-space:pre-line;font-size:0.85rem;margin:6px 0 12px">${esc(this._confirm.text)}</div>
+          <div class="controls" style="grid-template-columns:1fr 1fr"><div class="btn" data-act="confirm-cancel">${t.cancel}</div>
+          <div class="btn primary" data-act="confirm-ok">${this._confirm.ok || t.overwrite}</div></div></div></div>`;
+      }
       if (this._result) body += `<div class="result">${esc(this._result)}</div>`;
       this._root.innerHTML = header + body;
     }
@@ -1483,6 +1589,7 @@
       const q = (sel) => this._root.querySelector(sel)?.value?.trim();
       switch (act) {
         case "collapse": this._collapsed = !this._collapsed; this._render(true); break;
+        case "close-popup": this.dispatchEvent(new CustomEvent("ccs-close-popup", { bubbles: true, composed: true })); break;
         case "toggle-cover": {
           const c = el.dataset.cover;
           this._selected.has(c) ? this._selected.delete(c) : this._selected.add(c);
@@ -1501,6 +1608,9 @@
           });
           break;
         }
+        case "prof-cal":
+          this._report(callWithResponse(this._hass, "set_profile", { entity_id: ids, profile: "__calendar__" }), t.calendar_based);
+          break;
         case "prof":
           if (this._lpFired) { this._lpFired = false; break; }
           this._report(callWithResponse(this._hass, "set_profile", { entity_id: ids, profile: el.dataset.prof }), el.dataset.prof);
@@ -1534,16 +1644,42 @@
         }
         case "mode-apply": {
           const mode = q('[data-ctl="mode"]');
-          this._hass.callService(DOMAIN, "set_mode", { entity_id: ids, mode }).then(() => { this._result = `${t.mode}: ${t.modes[mode]}`; this._render(true); });
+          this._ask(fmt(t.confirm_mode, { n: ids.length, m: t.modes[mode], list: this._names(ids) }), () =>
+            this._hass.callService(DOMAIN, "set_mode", { entity_id: ids, mode }).then(() => { this._result = `${t.mode}: ${t.modes[mode]}`; this._render(true); }));
           break;
         }
         case "copy": {
           const [src, srcProfile] = this._planOf.split("|");
           let target = this._copyTo === "__active__" ? undefined : this._copyTo;
           if (this._copyTo === "__new__") { target = q('[data-ctl="copyname"]'); if (!target) break; }
-          const data = { entity_id: ids, source: src, source_profile: srcProfile };
-          if (target) data.target_profile = target;
-          this._report(callWithResponse(this._hass, "copy_plan", data), t.copy);
+          const srcSched = this._schedules().find((s) => s.attributes.cover_entity === src);
+          const others = ids.filter((id) => id !== src);
+          if (!srcSched || !others.length) break;
+          // alle Profile: jedes Profil der Vorlage in das gleichnamige Profil der Auswahl
+          const profiles = srcProfile === "*" ? Object.keys(srcSched.attributes.profiles) : [srcProfile];
+          const what = srcProfile === "*" ? t.all_profiles : `„${srcProfile}“${target ? ` → „${target}“` : ""}`;
+          this._ask(fmt(t.confirm_copy, { src: this._name(srcSched), what, n: others.length, list: this._names(others) }), async () => {
+            let done = 0;
+            for (const p of profiles) {
+              const data = { entity_id: others, source: src, source_profile: p };
+              const tp = srcProfile === "*" ? p : target;
+              if (tp) data.target_profile = tp;
+              const res = await callWithResponse(this._hass, "copy_plan", data);
+              done = Math.max(done, (res?.done || []).length);
+            }
+            this._result = `${t.copy}: ${what} → ${done}`;
+            this._render(true);
+          });
+          break;
+        }
+        case "export": this._export(); break;
+        case "import": this._root.querySelector('[data-ctl="import-file"]')?.click(); break;
+        case "confirm-cancel": this._confirm = null; this._render(true); break;
+        case "confirm-ok": {
+          const run = this._confirm?.run;
+          this._confirm = null;
+          this._render(true);
+          if (run) Promise.resolve(run()).catch((err) => { this._result = err?.message || String(err); this._render(true); });
           break;
         }
         case "hub-off": {
@@ -1571,13 +1707,13 @@
           if (ot === "sun") data.open_offset = offOf("open");
           if (ct === "sun") data.close_offset = offOf("close");
           const lbl = (k, trig, time) => (trig === "sun" ? `${t.trig_sun} ${fmtOff(offOf(k))}` : trig === "lux" ? t.trig_lux : time);
-          this._hass.callService(DOMAIN, "set_times", data)
+          this._ask(fmt(t.confirm_times, { n: ids.length, list: this._names(ids) }), () => this._hass.callService(DOMAIN, "set_times", data)
             .then(() => {
               this._result = `${t.set_slot}: ${lbl("open", ot, open)} – ${lbl("close", ct, close)}`;
               // danach wieder den gespeicherten Stand anzeigen
               this._slotTrig = null; this._slotOff = null;
               this._render(true);
-            });
+            }));
           break;
         }
         default: break;
@@ -1585,9 +1721,63 @@
       if (act.startsWith("m-") && !["m-close", "m-period", "m-rename", "m-new"].includes(act)) this._render(true);
     }
 
+    /** Rückfrage wie bei der ezaiot-Karte: erst nach „Überschreiben“ wird ausgeführt. */
+    _ask(text, run, ok) {
+      this._confirm = { text, run, ok };
+      this._render(true);
+    }
+
+    _names(ids) {
+      return ids.map((id) => `• ${cleanName(this._hass.states[id]?.attributes.friendly_name || id)}`).join("\n");
+    }
+
+    /** Profile der ausgewählten Jalousien als JSON-Datei herunterladen. */
+    _export() {
+      const covers = {};
+      this._sel().forEach((s) => {
+        const a = s.attributes;
+        covers[a.cover_entity] = { name: this._name(s), base_profile: a.base_profile, profiles: a.profiles };
+      });
+      const blob = new Blob([JSON.stringify({ format: "cover_control_schedule", version: VERSION, exported: new Date().toISOString(), covers }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `jalousie-profile-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      this._result = `${txt(this._hass).export}: ${Object.keys(covers).length}`;
+      this._render(true);
+    }
+
+    /** Sicherung einlesen: nur ausgewählte Jalousien, die in der Datei stehen; vorher Rückfrage. */
+    async _import(file) {
+      const t = txt(this._hass);
+      let data;
+      try { data = JSON.parse(await file.text()); } catch (e) { this._result = t.import_error; this._render(true); return; }
+      if (data?.format !== "cover_control_schedule" || typeof data.covers !== "object") { this._result = t.import_error; this._render(true); return; }
+      const targets = this._sel().map((s) => s.attributes.cover_entity).filter((id) => data.covers[id]);
+      if (!targets.length) { this._result = t.import_none; this._render(true); return; }
+      this._ask(fmt(t.confirm_import, { n: targets.length, list: this._names(targets) }), async () => {
+        for (const id of targets) {
+          const entry = data.covers[id];
+          const have = this._schedules().find((s) => s.attributes.cover_entity === id)?.attributes.profiles || {};
+          for (const [name, prof] of Object.entries(entry.profiles || {})) {
+            if (!have[name]) await this._hass.callService(DOMAIN, "create_profile", { entity_id: [id], name });
+            await this._hass.callService(DOMAIN, "save_profile", { entity_id: [id], profile: name, data: prof });
+          }
+          if (entry.base_profile) await this._hass.callService(DOMAIN, "set_profile", { entity_id: [id], profile: entry.base_profile });
+        }
+        this._result = `${t.import}: ${targets.length}`;
+        this._render(true);
+      });
+    }
+
     _onChange(e) {
       const el = e.composedPath()[0];
       const ctl = el?.dataset?.ctl;
+      if (ctl === "import-file" && el.files?.[0]) { this._import(el.files[0]); el.value = ""; return; }
       if (ctl === "planof") { this._planOf = el.value; this._render(true); }
       else if (ctl === "copyto") { this._copyTo = el.value; this._render(true); }
       else if (ctl === "mode") { this._modeSel = el.value; this._slotGroups = null; this._render(true); }
@@ -1599,14 +1789,211 @@
     }
   }
 
+  // ================================================================== Karte: Jalousien-Gruppe (nur Steuern)
+  class CoverControlGroupCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._dragging = false;
+    }
+
+    static getStubConfig(hass) {
+      const covers = Object.keys(hass?.states || {}).filter((e) => e.startsWith("cover.")).slice(0, 4);
+      return { entities: covers };
+    }
+
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: "title", selector: { text: {} } },
+          { name: "entities", required: true, selector: { entity: { domain: "cover", multiple: true, reorder: true } } },
+          STYLE_FIELD,
+          ...COLOR_FIELDS,
+          {
+            type: "grid", name: "", schema: [
+              { name: "show_bar", selector: { boolean: {} } },
+              { name: "bar_open", selector: { boolean: {} } },
+              { name: "show_presets", selector: { boolean: {} } },
+              { name: "hide_slider", selector: { boolean: {} } },
+            ],
+          },
+        ],
+        computeLabel: (s) => ({
+          title: "Titel (optional)", entities: "Jalousien (Reihenfolge = Anzeige in der Leiste)", card_style: "Design",
+          icon_color: "Farbe Symbole (Standard blau)", text_color: "Farbe Text (Standard weiß)",
+          show_bar: "Übersicht der Jalousien (ausklappbar)", bar_open: "Übersicht beim ersten Laden aufgeklappt", show_presets: "Positions-Taster anzeigen", hide_slider: "Positionslinie ausblenden",
+        }[s.name]),
+      };
+    }
+
+    setConfig(config) {
+      if (!Array.isArray(config?.entities) || !config.entities.length) throw new Error("entities fehlt / missing");
+      this._config = { show_bar: true, bar_open: false, show_presets: true, hide_slider: false, ...config };
+      this._config.entities = this._config.entities.map((e) => (typeof e === "string" ? e : e.entity)).filter(Boolean);
+      this._built = false;
+      // auf-/zugeklappt merkt sich jedes Gerät; ohne gespeicherten Wert gilt „bar_open“
+      let stored = null;
+      try { stored = localStorage.getItem(this._barKey()); } catch (e) { /* ohne Speicher */ }
+      this._barOpen = stored === null ? !!this._config.bar_open : stored === "1";
+      if (this._hass) { this._build(); this._update(); }
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._built) this._build();
+      const key = this._config.entities.map((e) => { const s = hass.states[e]; return `${s?.state}|${s?.attributes.current_position}`; }).join(",");
+      const hub = findHub(hass);
+      if (key === this._key && hub === this._hubSt) return;
+      this._key = key;
+      if (hub !== this._hubSt) { this._hubSt = hub; this._buildPresets(); }
+      this._update();
+    }
+
+    getCardSize() { return 3; }
+    _barKey() { return `ccs-group:${this._config.entities.join(",")}`; }
+
+    _build() {
+      this._built = true;
+      this.shadowRoot.innerHTML = `<style>${PRISM_CSS}
+          .ghead { display: flex; align-items: center; gap: 10px; margin: 0 0 12px 4px; min-height: 34px; }
+          .gtitle { flex: 1; font-size: 1.05rem; font-weight: 600; color: var(--pz-text); }
+          .gbar { display: flex; flex-wrap: wrap; justify-content: space-evenly; gap: 10px 6px; padding: 12px 8px 10px;
+            margin-bottom: 14px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+          .gi { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 60px; max-width: 92px; cursor: pointer; }
+          .gi .ring { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+            font-size: 0.72rem; font-weight: 600; color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised);
+            border: 1.5px solid transparent; transition: box-shadow .2s, color .2s, border-color .2s; }
+          .gi.open .ring { color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+            border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent); text-shadow: 0 0 6px color-mix(in srgb, var(--pz-blue) 70%, transparent); }
+          .gi.moving .ring { animation: ccs-pulse 1.2s ease-in-out infinite; }
+          @keyframes ccs-pulse { 50% { box-shadow: var(--pz-raised), 0 0 0 3px color-mix(in srgb, var(--pz-blue) 35%, transparent); } }
+          .gi .nm { font-size: 11px; color: var(--pz-muted); text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        </style>
+        <div class="card">
+          <div class="ghead"><div class="gtitle"></div><div class="mini-btn gbar-btn" data-act="toggle-bar"><ha-icon icon="mdi:chevron-down"></ha-icon></div></div>
+          <div class="gbar"></div>
+          <div class="slider-track"><div class="slider-fill"></div></div>
+          <div class="controls">
+            <div class="btn" data-act="open_cover"><ha-icon icon="mdi:arrow-up"></ha-icon></div>
+            <div class="btn" data-act="stop_cover"><ha-icon icon="mdi:pause"></ha-icon></div>
+            <div class="btn" data-act="close_cover"><ha-icon icon="mdi:arrow-down"></ha-icon></div>
+          </div>
+          <div class="bar"><div class="chip-row"></div></div>
+        </div>`;
+      const r = this.shadowRoot;
+      this._els = {
+        card: r.querySelector(".card"), head: r.querySelector(".ghead"), titleText: r.querySelector(".gtitle"), barBtn: r.querySelector(".gbar-btn"), gbar: r.querySelector(".gbar"),
+        track: r.querySelector(".slider-track"), fill: r.querySelector(".slider-fill"),
+        up: r.querySelector('[data-act="open_cover"]'), down: r.querySelector('[data-act="close_cover"]'),
+        bar: r.querySelector(".bar"), chips: r.querySelector(".chip-row"),
+      };
+      // Leiste: ein Kreis pro Jalousie, in der Reihenfolge der Konfiguration
+      this._els.gbar.innerHTML = this._config.entities.map((e) => `
+        <div class="gi" data-act="more" data-entity="${esc(e)}"><div class="ring">–</div><div class="nm"></div></div>`).join("");
+      r.addEventListener("click", (ev) => {
+        const el = ev.composedPath().find((n) => n.dataset?.act);
+        if (!el) return;
+        const act = el.dataset.act;
+        if (act === "toggle-bar") {
+          this._barOpen = !this._barOpen;
+          try { localStorage.setItem(this._barKey(), this._barOpen ? "1" : "0"); } catch (e) { /* ohne Speicher */ }
+          this._update();
+        } else if (act === "more") {
+          this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: el.dataset.entity } }));
+        } else if (["open_cover", "stop_cover", "close_cover"].includes(act)) {
+          this._hass.callService("cover", act, { entity_id: this._config.entities });
+        } else if (act === "preset") {
+          this._setAll(Number(el.dataset.pos));
+        }
+      });
+      const tr = this._els.track;
+      tr.addEventListener("pointerdown", (e) => { this._dragging = true; tr.setPointerCapture(e.pointerId); this._els.fill.style.transition = "none"; this._drag(e); });
+      tr.addEventListener("pointermove", (e) => this._dragging && this._drag(e));
+      const end = () => {
+        if (!this._dragging) return;
+        this._dragging = false;
+        this._els.fill.style.transition = "";
+        this._setAll(Math.round(parseFloat(this._els.fill.style.width) || 0));
+      };
+      tr.addEventListener("pointerup", end);
+      tr.addEventListener("pointercancel", end);
+      this._buildPresets();
+    }
+
+    _drag(e) {
+      const rect = this._els.track.getBoundingClientRect();
+      this._els.fill.style.width = `${Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) * 100}%`;
+    }
+
+    _buildPresets() {
+      if (!this._els) return;
+      const presets = this._config.show_presets === false ? [] : this._hubSt?.attributes.presets || [];
+      this._els.chips.innerHTML = presets.map((p) => `
+        <div class="chip preset" data-act="preset" data-pos="${p.position}">
+          ${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}<span>${esc(p.name || `${p.position} %`)}</span></div>`).join("");
+      this._chipEls = [...this._els.chips.querySelectorAll(".chip")];
+    }
+
+    /** Alle Jalousien auf eine Position (ohne Positionssteuerung: offen/zu). */
+    _setAll(pos) {
+      for (const id of this._config.entities) {
+        const f = Number(this._hass.states[id]?.attributes.supported_features || 0);
+        if (f & 4) this._hass.callService("cover", "set_cover_position", { entity_id: id, position: pos });
+        else this._hass.callService("cover", pos >= 50 ? "open_cover" : "close_cover", { entity_id: id });
+      }
+    }
+
+    _update() {
+      if (!this._els || !this._hass) return;
+      const c = this._config;
+      this._els.card.classList.toggle("light", isLight(c.card_style, this._hass));
+      applyColors(this._els.card, c);
+      // Kopfzeile: Titel und Pfeil zum Auf-/Zuklappen der Übersicht
+      const showBar = c.show_bar !== false;
+      this._els.titleText.textContent = c.title || "";
+      this._els.head.classList.toggle("hidden", !c.title && !showBar);
+      this._els.barBtn.classList.toggle("hidden", !showBar);
+      this._els.barBtn.classList.toggle("rot", this._barOpen);
+      this._els.gbar.classList.toggle("hidden", !showBar || !this._barOpen);
+      this._els.track.classList.toggle("hidden", !!c.hide_slider);
+      const positions = [];
+      let opening = false, closing = false;
+      this._els.gbar.querySelectorAll(".gi").forEach((el) => {
+        const st = this._hass.states[el.dataset.entity];
+        const pos = coverPos(st);
+        positions.push(pos);
+        const moving = st?.state === "opening" || st?.state === "closing";
+        opening = opening || st?.state === "opening";
+        closing = closing || st?.state === "closing";
+        el.querySelector(".ring").textContent = st && st.state !== "unavailable" ? `${pos} %` : "–";
+        el.querySelector(".nm").textContent = cleanName(st?.attributes.friendly_name || el.dataset.entity);
+        el.title = `${cleanName(st?.attributes.friendly_name || el.dataset.entity)}: ${pos} %`;
+        el.classList.toggle("open", pos > 0);
+        el.classList.toggle("moving", moving);
+      });
+      // Balken = Durchschnitt aller Jalousien
+      const avg = positions.length ? Math.round(positions.reduce((a, b) => a + b, 0) / positions.length) : 0;
+      if (!this._dragging) this._els.fill.style.width = `${avg}%`;
+      this._els.up.classList.toggle("active", opening);
+      this._els.down.classList.toggle("active", closing);
+      this._els.bar.classList.toggle("show", (this._chipEls?.length || 0) > 0);
+      let best = null;
+      (this._chipEls || []).forEach((el) => { const d = Math.abs(Number(el.dataset.pos) - avg); if (d <= 8 && (!best || d < best.d)) best = { el, d }; });
+      (this._chipEls || []).forEach((el) => el.classList.toggle("active", !opening && !closing && best?.el === el));
+    }
+  }
+
   if (!customElements.get("cover-control-schedule-card")) customElements.define("cover-control-schedule-card", CoverControlScheduleCard);
   if (!customElements.get("cover-control-schedule-hub-card")) customElements.define("cover-control-schedule-hub-card", CoverControlScheduleHubCard);
+  if (!customElements.get("cover-control-group-card")) customElements.define("cover-control-group-card", CoverControlGroupCard);
   window.customCards = window.customCards || [];
   window.customCards.push(
     { type: "cover-control-schedule-card", name: "Cover Control & Schedule", preview: true,
       description: "Jalousie im Prism-Look mit Positions-Tastern, Automatik und Zeitplan" },
     { type: "cover-control-schedule-hub-card", name: "Cover Control & Schedule – Zentrale", preview: false,
       description: "Mehrere Jalousien auf einmal: Automatik, Profile, Wochenplan, Zeiten" },
+    { type: "cover-control-group-card", name: "Cover Control – Jalousien-Gruppe", preview: true,
+      description: "Mehrere Jalousien gemeinsam fahren: Leiste mit Prozent je Jalousie, Durchschnitts-Balken, Auf/Stop/Ab und Positions-Taster" },
   );
   console.info(`%c COVER-CONTROL-SCHEDULE %c ${VERSION} `, "background:#3b82f6;color:#fff;border-radius:3px 0 0 3px", "background:#1e2024;color:#93c5fd;border-radius:0 3px 3px 0");
 })();

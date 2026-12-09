@@ -1,5 +1,8 @@
 {
   "selector": {
+    "calendar_rules": {
+      "fields": { "calendar": "Calendar", "target": "Then apply", "icon": "Icon (optional)" }
+    },
     "presets": {
       "fields": { "position": "Position", "name": "Name (optional)", "icon": "Icon (optional)" }
     },
@@ -62,16 +65,14 @@
           },
           "calendar_section": {
             "name": "Calendars",
-            "description": "Take public holidays, school holidays or vacation from calendars in Home Assistant into account.",
+            "description": "The hub writes its calendar rules here. You can change them for this cover (e.g. a different school holiday calendar); on save you are asked if they then differ from the hub.",
             "data": {
-              "free_day_calendars": "Days off from these calendars",
-              "free_day_plan": "On days off move like on",
-              "profile_calendar": "Profiles from this calendar"
+              "calendar_rules": "Calendar rules of this cover",
+              "profile_calendar": "Profile by event name (optional)"
             },
             "data_description": {
-              "free_day_calendars": "E.g. public holidays and school holidays. Every day with an event in them counts as a day off.",
-              "free_day_plan": "Usually Sunday (sleep in) or Saturday.",
-              "profile_calendar": "An event named like a profile (e.g. “Vacation”) switches to that profile while it is running."
+              "calendar_rules": "Per rule: a calendar and what applies then, e.g. “School holidays → Profile: School holidays”. Missing profiles are created on save. If several rules match, the upper one wins.",
+              "profile_calendar": "For a calendar whose events are named exactly like a profile (e.g. “Vacation”)."
             }
           },
           "display_section": {
@@ -98,14 +99,48 @@
           }
         }
       },
+      "deviation": {
+        "title": "Differs from the hub",
+        "description": "This cover would then use other calendars than the hub.\n\n**This cover:**\n{rules}\n\n**Hub:**\n{hub}",
+        "menu_options": {
+          "deviation_keep": "Save the difference",
+          "deviation_hub": "Use the hub's calendars"
+        }
+      },
+      "hub_confirm": {
+        "title": "Apply calendars to all covers?",
+        "description": "The hub's new calendar rules:\n{new}\n\nThese covers use other calendars than the hub so far:\n\n{covers}",
+        "menu_options": {
+          "hub_overwrite_all": "Overwrite all covers",
+          "hub_keep_deviations": "Keep the differences, update the others"
+        }
+      },
       "hub": {
-        "title": "Position buttons for all covers",
-        "description": "These buttons show up in all cover cards and in the hub. Single covers can get different buttons in their own settings.",
-        "data": {
-          "presets": "Position buttons"
-        },
-        "data_description": {
-          "presets": "Percent: 100 = fully open, 0 = fully closed. Name and icon are optional, e.g. “Vent” at 30 %."
+        "title": "Hub: settings for all covers",
+        "description": "What you set here applies to all covers. Single covers can differ in their own settings.",
+        "sections": {
+          "hub_calendar_section": {
+            "name": "Calendar rules",
+            "description": "On every day with an event in a calendar the assigned profile applies, otherwise the base profile (e.g. “Normal”). The days show up in the cards under “Next special days” and in the week overview.",
+            "data": {
+              "calendar_rules": "Calendar rules for all covers",
+              "profile_calendar": "Profile by event name (optional)"
+            },
+            "data_description": {
+              "calendar_rules": "Per rule: a calendar and what applies then, e.g. “Vacation → Profile: Vacation”, “School holidays → Profile: School holidays”, “Public holidays → Profile: Holiday”. Missing profiles are created for all covers as a copy of the base profile; set their times in the card. If several rules match, the upper one wins.",
+              "profile_calendar": "For a calendar whose events are named exactly like a profile. Usually the rules above are enough."
+            }
+          },
+          "hub_presets_section": {
+            "name": "Position buttons",
+            "description": "These buttons show up in all cover cards and in the hub.",
+            "data": {
+              "presets": "Position buttons"
+            },
+            "data_description": {
+              "presets": "Percent: 100 = fully open, 0 = fully closed. Name and icon are optional, e.g. “Vent” at 30 %."
+            }
+          }
         }
       }
     }

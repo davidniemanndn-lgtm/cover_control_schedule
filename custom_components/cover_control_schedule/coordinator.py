@@ -38,6 +38,9 @@ from .const import (
     CONF_CONTACTS,
     CONF_COVER_ENTITY,
     CONF_LUX_DELAY,
+    CONF_CALENDAR_RULES,
+    CONF_OWN_CALENDAR_RULES,
+    CALENDAR_MODE,
     CONF_FREE_CALENDARS,
     CONF_FREE_DAY_PLAN,
     CONF_INVERT,
@@ -203,13 +206,49 @@ def normalize_presets(items: Any) -> list[dict]:
     return out
 
 
-def hub_presets(hass: HomeAssistant) -> list[dict]:
+def rule_icon(calendar: str, icon: str = "") -> str:
+    """Symbol einer Kalender-Regel: eigenes oder nach dem Kalendernamen geraten."""
+    if icon:
+        return icon
+    cal = calendar.lower()
+    if "ferien" in cal or "school" in cal:
+        return "mdi:school-outline"
+    if "urlaub" in cal or "vacation" in cal:
+        return "mdi:beach"
+    if "deutschland" in cal or "feiertag" in cal or "holiday" in cal:
+        return "mdi:party-popper"
+    return "mdi:calendar-star"
+
+
+def normalize_rules(items: Any) -> list[dict]:
+    """Kalender-Regeln prüfen: {"calendar": "calendar.x", "target": "profile:Name" | "weekday:0..6", "icon": ""}."""
+    out: list[dict] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        cal = str(item.get("calendar") or "").strip()
+        target = str(item.get("target") or "").strip()
+        if not cal.startswith("calendar.") or not target:
+            continue
+        if not target.startswith(("profile:", "weekday:")):
+            # frei eingetippter Profilname
+            target = f"profile:{target}"
+        out.append({"calendar": cal, "target": target, "icon": str(item.get("icon") or "").strip()})
+    return out
+
+
+def hub_options(hass: HomeAssistant) -> dict:
+    """Optionen der Zentrale (Positions-Taster, Kalender-Regeln für alle Jalousien)."""
     from .const import CONF_KIND, KIND_HUB  # noqa: PLC0415
 
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.data.get(CONF_KIND) == KIND_HUB:
-            return normalize_presets(entry.options.get(CONF_PRESETS, DEFAULT_PRESETS))
-    return normalize_presets(DEFAULT_PRESETS)
+            return dict(entry.options)
+    return {}
+
+
+def hub_presets(hass: HomeAssistant) -> list[dict]:
+    return normalize_presets(hub_options(hass).get(CONF_PRESETS, DEFAULT_PRESETS))
 
 
 # ---------------------------------------------------------------- Koordinator
@@ -227,10 +266,25 @@ class CoverScheduleCoordinator:
         self.vent_position = int(opts.get(CONF_VENT_POSITION, DEFAULT_VENT_POSITION))
         self.lux_sensor: str | None = opts.get(CONF_LUX_SENSOR) or None
         self.lux_delay = int(opts.get(CONF_LUX_DELAY, DEFAULT_LUX_DELAY))
-        self.free_calendars: list[str] = list(opts.get(CONF_FREE_CALENDARS) or [])
-        self.free_day_plan = int(opts.get(CONF_FREE_DAY_PLAN, DEFAULT_FREE_DAY_PLAN))
-        self.profile_calendar: str | None = opts.get(CONF_PROFILE_CALENDAR) or None
-        self._free_dates: dict[date, str] = {}
+        # Kalender-Regeln (Reihenfolge = Vorrang): jede Jalousie trägt ihre eigenen. Die Zentrale
+        # schreibt ihre Regeln beim Speichern in alle Jalousien; hat eine Jalousie noch keine
+        # (z. B. neu angelegt), gelten die der Zentrale.
+        hub = hub_options(hass)
+        if CONF_CALENDAR_RULES in opts:
+            self.calendar_rules: list[dict] = normalize_rules(opts.get(CONF_CALENDAR_RULES))
+        elif opts.get(CONF_FREE_CALENDARS):
+            # ältere Einstellung „freie Tage → Plan von Wochentag“
+            plan = int(opts.get(CONF_FREE_DAY_PLAN, DEFAULT_FREE_DAY_PLAN))
+            self.calendar_rules = [
+                {"calendar": c, "target": f"weekday:{plan}"} for c in opts.get(CONF_FREE_CALENDARS) or []
+            ]
+        else:
+            self.calendar_rules = normalize_rules(hub.get(CONF_CALENDAR_RULES))
+        self.profile_calendar: str | None = (
+            opts.get(CONF_PROFILE_CALENDAR) if CONF_CALENDAR_RULES in opts else hub.get(CONF_PROFILE_CALENDAR)
+        ) or None
+        # Tag → (Ziel der Regel, Name des Termins)
+        self._free_dates: dict[date, tuple[str, str, str]] = {}
         self._cal_events: list[tuple[datetime, datetime, str]] = []
         self.invert = bool(opts.get(CONF_INVERT, False))
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
@@ -253,7 +307,7 @@ class CoverScheduleCoordinator:
         if not profiles:
             profiles = {DEFAULT_PROFILE_NAME: default_profile()}
         base = stored.get("base_profile")
-        if base not in profiles:
+        if base not in profiles and base != CALENDAR_MODE:
             base = next(iter(profiles))
         self.data = {
             "automation": bool(stored.get("automation", False)),  # neu: aus, bis man sie einschaltet
@@ -274,7 +328,11 @@ class CoverScheduleCoordinator:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [self.lux_sensor], self._on_lux_change)
             )
-        if self.free_calendars or self.profile_calendar:
+        # Profile, auf die Kalender-Regeln verweisen (z. B. „Ferien“), bei Bedarf anlegen
+        await self.async_ensure_profiles(
+            [r["target"].split(":", 1)[1] for r in self.calendar_rules if r["target"].startswith("profile:")]
+        )
+        if self.calendar_rules or self.profile_calendar:
             await self._async_refresh_calendars()
             self._unsubs.append(
                 async_track_time_interval(
@@ -309,12 +367,13 @@ class CoverScheduleCoordinator:
         return dt_util.as_local(parsed), False
 
     async def _async_refresh_calendars(self, _now: datetime | None = None) -> None:
-        """Lädt Termine der nächsten Tage: freie Tage (Feiertage, Ferien) und Profil-Termine."""
-        entities = [*self.free_calendars, *([self.profile_calendar] if self.profile_calendar else [])]
+        """Lädt Termine der nächsten Wochen: Kalender-Regeln (Ferien, Feiertage, Urlaub …) und Profil-Termine."""
+        rule_cals = list(dict.fromkeys(r["calendar"] for r in self.calendar_rules))
+        entities = list(dict.fromkeys([*rule_cals, *([self.profile_calendar] if self.profile_calendar else [])]))
         if not entities:
             return
         start = datetime.combine(dt_util.now().date() - timedelta(days=7), time(), tzinfo=dt_util.get_default_time_zone())
-        end = start + timedelta(days=22)
+        end = start + timedelta(days=45)
         try:
             result = await self.hass.services.async_call(
                 "calendar",
@@ -328,11 +387,11 @@ class CoverScheduleCoordinator:
             _LOGGER.debug("%s: Kalender noch nicht lesbar (%s), neuer Versuch in 1 Minute", self.name, err)
             self._unsubs.append(
                 async_call_later(
-                    self.hass, 60, lambda _now: self.hass.async_create_task(self._async_refresh_calendars())
+                    self.hass, 60, self._async_refresh_calendars  # async: läuft im Event-Loop
                 )
             )
             return
-        free: dict[date, str] = {}
+        days_by_cal: dict[str, dict[date, str]] = {}
         events: list[tuple[datetime, datetime, str]] = []
         for entity_id, payload in (result or {}).items():
             for ev in (payload or {}).get("events", []):
@@ -340,22 +399,97 @@ class CoverScheduleCoordinator:
                 if not s or not e:
                     continue
                 summary = str(ev.get("summary") or "").strip()
-                if entity_id in self.free_calendars:
+                if entity_id in rule_cals:
                     # alle Tage, die der Termin berührt (Ende bei ganztägigen Terminen exklusiv)
                     d = s[0].date()
-                    last = (e[0] - timedelta(seconds=1)).date()
+                    last = max((e[0] - timedelta(seconds=1)).date(), d)
                     while d <= last:
-                        free.setdefault(d, summary)
+                        days_by_cal.setdefault(entity_id, {}).setdefault(d, summary)
                         d += timedelta(days=1)
                 if entity_id == self.profile_calendar:
                     events.append((s[0], e[0], summary))
+        # Regeln in ihrer Reihenfolge: die erste passende bestimmt den Tag
+        free: dict[date, tuple[str, str, str]] = {}
+        for rule in self.calendar_rules:
+            for d, summary in days_by_cal.get(rule["calendar"], {}).items():
+                free.setdefault(d, (rule["target"], summary, rule_icon(rule["calendar"], rule.get("icon", ""))))
         if free != self._free_dates or events != self._cal_events:
             self._free_dates, self._cal_events = free, events
             self.changed(save=False)
 
     def free_day(self, day: date) -> str | None:
-        """Name des Feiertags / der Ferien, wenn der Tag frei ist."""
-        return self._free_dates.get(day)
+        """Name des Termins (Feiertag, Ferien, Urlaub …), wenn für den Tag eine Kalender-Regel gilt."""
+        hit = self._free_dates.get(day)
+        return hit[1] if hit else None
+
+    def _rule_target(self, day: date) -> tuple[str, str] | None:
+        """(„profile“, Name) oder („weekday“, „0“–„6“) der Kalender-Regel für den Tag."""
+        hit = self._free_dates.get(day)
+        if not hit:
+            return None
+        kind, _, value = hit[0].partition(":")
+        if kind == "profile" and value not in self.profiles:
+            return None
+        return kind, value
+
+    def rule_profile(self, day: date) -> str | None:
+        target = self._rule_target(day)
+        return target[1] if target and target[0] == "profile" else None
+
+    def rule_weekday(self, day: date) -> int | None:
+        target = self._rule_target(day)
+        return int(target[1]) if target and target[0] == "weekday" and target[1].isdigit() else None
+
+    def _special_info(self, day: date) -> dict | None:
+        hit = self._free_dates.get(day)
+        if not hit:
+            return None
+        return {
+            "name": hit[1],
+            "icon": hit[2],
+            "profile": self.rule_profile(day),
+            "plan": self.rule_weekday(day),
+        }
+
+    def special_days(self, before: int, after: int) -> dict[str, dict]:
+        """Besondere Tage (Kalender-Regeln) zwischen heute-before und heute+after."""
+        today = dt_util.now().date()
+        out: dict[str, dict] = {}
+        for i in range(before, after + 1):
+            d = today + timedelta(days=i)
+            info = self._special_info(d)
+            if info:
+                out[d.isoformat()] = info
+        return out
+
+    def special_ranges(self, days: int) -> list[dict]:
+        """Nächste besondere Tage, zusammenhängende Tage mit gleichem Termin zusammengefasst."""
+        today = dt_util.now().date()
+        out: list[dict] = []
+        for i in range(days + 1):
+            d = today + timedelta(days=i)
+            info = self._special_info(d)
+            if not info:
+                continue
+            last = out[-1] if out else None
+            if last and last["name"] == info["name"] and last["end"] == (d - timedelta(days=1)).isoformat():
+                last["end"] = d.isoformat()
+            else:
+                out.append({"start": d.isoformat(), "end": d.isoformat(), **info})
+        return out[:8]
+
+    def profile_source(self) -> str:
+        """Woher das aktive Profil kommt: calendar (Profil-Kalender), rule (Kalender-Regel), period, base."""
+        today = dt_util.now().date()
+        if self.calendar_mode:
+            if self.calendar_profile():
+                return "calendar"
+            if self.rule_profile(today):
+                return "rule"
+            return "period" if self.active_profile_name() != self.fallback_profile() else "fallback"
+        if self.active_profile_name() != self.base_profile:
+            return "period"
+        return "base"
 
     def calendar_profile(self, day: date | None = None) -> str | None:
         """Profil aus dem Profil-Kalender (Termin-Titel = Profilname, Groß-/Kleinschreibung egal)."""
@@ -405,11 +539,25 @@ class CoverScheduleCoordinator:
     def base_profile(self) -> str:
         return self.data["base_profile"]
 
+    @property
+    def calendar_mode(self) -> bool:
+        """„Kalenderbasiert“ gewählt: Kalender-Regeln gelten, sonst das Rückfall-Profil."""
+        return self.base_profile == CALENDAR_MODE
+
+    def fallback_profile(self) -> str:
+        """Profil, wenn kalenderbasiert kein Termin zutrifft: „Normal“, sonst das erste Profil."""
+        return "Normal" if "Normal" in self.profiles else next(iter(self.profiles))
+
     def active_profile_name(self, day: date | None = None) -> str:
-        """Profil mit Zeitraum, der den Tag enthält, sonst das gewählte Grundprofil."""
-        cal = self.calendar_profile(day)
-        if cal:
-            return cal
+        """Kalenderbasiert: Profil-Kalender, Kalender-Regel, Zeitraum, sonst Rückfall-Profil.
+        Festes Profil: Zeitraum, sonst genau dieses Profil (Kalender werden ignoriert)."""
+        if self.calendar_mode:
+            cal = self.calendar_profile(day)
+            if cal:
+                return cal
+            rule = self.rule_profile(day or dt_util.now().date())
+            if rule:
+                return rule
         iso = (day or dt_util.now().date()).isoformat()
         hits = [
             (p["period"]["start"], name)
@@ -418,7 +566,7 @@ class CoverScheduleCoordinator:
         ]
         if hits:
             return sorted(hits)[-1][1]
-        return self.base_profile
+        return self.fallback_profile() if self.calendar_mode else self.base_profile
 
     @property
     def active_profile(self) -> dict:
@@ -454,7 +602,8 @@ class CoverScheduleCoordinator:
         """Öffnen/Schließen eines Tages: Zeitpunkt oder Zeitfenster (Helligkeit)."""
         p = profile or self.profiles[self.active_profile_name(day)]
         # freie Tage (Feiertage, Ferien) fahren nach dem Plan des eingestellten Wochentags
-        weekday = self.free_day_plan if self.free_day(day) else day.weekday()
+        rule_wd = self.rule_weekday(day) if self.calendar_mode else None
+        weekday = rule_wd if rule_wd is not None else day.weekday()
         group = group_for(p["mode"], weekday)
         t = p["times"][group]
         if lux_available is None:
@@ -715,7 +864,8 @@ class CoverScheduleCoordinator:
         self.changed()
 
     def set_base_profile(self, name: str) -> None:
-        self._require(name)
+        if name != CALENDAR_MODE:
+            self._require(name)
         self.data["base_profile"] = name
         self.changed()
 
@@ -735,6 +885,15 @@ class CoverScheduleCoordinator:
         new["period"] = None
         self.profiles[name] = new
         self.changed()
+
+    async def async_ensure_profiles(self, names: list[str]) -> list[str]:
+        """Fehlende Profile (aus Kalender-Regeln) als Kopie des Grundprofils anlegen und sofort speichern."""
+        created = [n for n in dict.fromkeys(names) if n and n not in self.profiles]
+        for name in created:
+            self.create_profile(name, self.fallback_profile() if self.calendar_mode else self.base_profile)
+        if created:
+            await self._store.async_save({**self.data, "last_action": self.last_action})
+        return created
 
     def rename_profile(self, name: str, new_name: str) -> None:
         self._require(name)
@@ -846,11 +1005,16 @@ class CoverScheduleCoordinator:
             "schedule_name": self.name,
             "automation": self.automation,
             "base_profile": self.base_profile,
+            "calendar_mode": self.calendar_mode,
+            "fallback_profile": self.fallback_profile(),
             "active_profile": self.active_profile_name(),
             # Kopien: HA vergleicht alte und neue Attribute, gemeinsame Objekte sähen immer gleich aus
             "profiles": copy.deepcopy(self.profiles),
             "week": copy.deepcopy(self.week()),
             "today": {"open": _ev(plan["open"]), "close": _ev(plan["close"])},
+            "tomorrow": (lambda p: {"open": _ev(p["open"]), "close": _ev(p["close"])})(
+                self.plan_for(dt_util.now().date() + timedelta(days=1))
+            ),
             "done": {
                 k: self._is_done(self._done_for(dt_util.now().date()), k, plan[k]) for k in ("open", "close")
             },
@@ -866,9 +1030,10 @@ class CoverScheduleCoordinator:
             "vent_position": self.vent_position,
             "lux_sensor": self.lux_sensor,
             "lux_delay": self.lux_delay,
-            # Kalender: freie Tage dieser und nächster Woche, Plan-Wochentag, Profil aus dem Kalender
-            "free_days": {d.isoformat(): n for d, n in sorted(self._free_dates.items()) if dt_util.now().date() - timedelta(days=7) <= d <= dt_util.now().date() + timedelta(days=14)},
-            "free_day_plan": self.free_day_plan,
+            # besondere Tage (Kalender-Regeln) für Wochenübersicht und Liste in der Karte
+            "free_days": self.special_days(-7, 21),
+            "special_upcoming": self.special_ranges(45),
+            "profile_source": self.profile_source(),
             "calendar_profile": self.calendar_profile(),
             "invert": self.invert,
             "last_action": self.last_action,

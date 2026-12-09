@@ -25,6 +25,7 @@ from .const import (
     MODES,
     PLATFORMS,
     SIGNAL_HUB_UPDATE,
+    CALENDAR_MODE,
     TRIGGERS,
 )
 from .coordinator import CoverScheduleCoordinator
@@ -70,8 +71,12 @@ def _register_services(hass: HomeAssistant) -> None:
     async def set_profile(call: ServiceCall) -> ServiceResponse:
         done, skipped = [], []
         for c in _each(call):
-            if call.data["profile"] in c.profiles:
-                c.set_base_profile(call.data["profile"])
+            # „Kalenderbasiert“ (auch als Text „calendar“ / „Kalenderbasiert“) oder ein festes Profil
+            name = call.data["profile"]
+            if name.strip().lower() in ("calendar", "kalenderbasiert", "calendar-based", CALENDAR_MODE):
+                name = CALENDAR_MODE
+            if name == CALENDAR_MODE or name in c.profiles:
+                c.set_base_profile(name)
                 done.append(c.cover_entity)
             else:
                 skipped.append(c.cover_entity)
@@ -241,8 +246,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if _is_hub(entry):
-        # Positions-Taster der Zentrale: alle Jalousien ohne eigene Taster aktualisieren
-        for c in coordinators(hass):
+        # Positions-Taster der Zentrale anzeigen; Kalender-Regeln schreibt der Dialog der
+        # Zentrale selbst in die Jalousien (die laden dabei neu)
+        for c in list(coordinators(hass)):
             c.changed(save=False)
         async_dispatcher_send(hass, SIGNAL_HUB_UPDATE)
         return

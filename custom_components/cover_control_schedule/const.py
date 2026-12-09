@@ -41,6 +41,13 @@ CONF_FREE_CALENDARS = "free_day_calendars"
 CONF_FREE_DAY_PLAN = "free_day_plan"
 DEFAULT_FREE_DAY_PLAN = "6"
 CONF_PROFILE_CALENDAR = "profile_calendar"
+# Kalender-Regeln: Liste von {"calendar": "calendar.x", "target": "profile:Name" | "weekday:0..6"}
+CONF_CALENDAR_RULES = "calendar_rules"
+# Jalousie nutzt eigene Kalender-Regeln statt der Regeln der Zentrale
+CONF_OWN_CALENDAR_RULES = "own_calendar_rules"
+# Auswahl „Kalenderbasiert“: Kalender-Regeln, sonst das Rückfall-Profil (meist „Normal“)
+CALENDAR_MODE = "__calendar__"
+CALENDAR_MODE_LABEL = {"de": "Kalenderbasiert", "en": "Calendar-based"}
 CALENDAR_REFRESH_MINUTES = 30
 CONF_LUX_DELAY = "lux_delay"
 DEFAULT_LUX_DELAY = 5
@@ -76,6 +83,6 @@ DEFAULT_PROFILE_NAME = "Normal"
 CATCH_UP_MINUTES = 5
 
 PLATFORMS = ["switch", "select", "sensor", "number"]
-HUB_PLATFORMS = ["switch", "sensor"]
+HUB_PLATFORMS = ["switch", "sensor", "cover"]
 
 SIGNAL_HUB_UPDATE = f"{DOMAIN}_hub_update"

@@ -14,6 +14,8 @@ from .const import (
     CONF_COVER_ENTITY,
     CONF_KIND,
     CONF_LUX_DELAY,
+    CONF_CALENDAR_RULES,
+    CONF_OWN_CALENDAR_RULES,
     CONF_FREE_CALENDARS,
     CONF_FREE_DAY_PLAN,
     CONF_INVERT,
@@ -32,7 +34,10 @@ from .const import (
     HUB_UNIQUE_ID,
     KIND_HUB,
 )
-from .coordinator import normalize_presets
+from .coordinator import hub_options, normalize_presets, normalize_rules
+
+WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+WEEKDAYS_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 PRESET_SELECTOR = selector.ObjectSelector(
     selector.ObjectSelectorConfig(
@@ -119,14 +124,15 @@ class CoverScheduleConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 def _suggested(options: dict, key: str) -> dict:
     value = options.get(key)
-    return {"suggested_value": value} if value not in (None, "", []) else {}
+    # als „description“ übergeben, sonst lehnt voluptuous den Wert ab
+    return {"description": {"suggested_value": value}} if value not in (None, "", []) else {}
 
 
 # Einklappbare Abschnitte im Dialog einer Jalousie. Gespeichert wird trotzdem flach.
 SECTIONS = {
     "contacts_section": (CONF_CONTACTS, CONF_CONTACT_CLOSE_DELAY, CONF_VENT_POSITION),
     "lux_section": (CONF_LUX_SENSOR, CONF_LUX_DELAY),
-    "calendar_section": (CONF_FREE_CALENDARS, CONF_FREE_DAY_PLAN, CONF_PROFILE_CALENDAR),
+    "calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
     "display_section": (CONF_INVERT,),
     "presets_section": (CONF_OWN_PRESETS, CONF_PRESETS),
 }
@@ -150,21 +156,131 @@ def _flatten(user_input: dict, previous: dict) -> dict:
     return flat
 
 
+def _section(name: str, fields: dict, collapsed: bool = True):
+    return vol.Required(name), section(vol.Schema(fields), {"collapsed": collapsed})
+
+
+def _rule_selector(hass, profiles: list[str]) -> selector.ObjectSelector:
+    """Liste der Kalender-Regeln: Kalender → Profil oder Plan eines Wochentags."""
+    de = _german(hass)
+    options = [{"value": f"profile:{n}", "label": f"Profil: {n}" if de else f"Profile: {n}"} for n in profiles]
+    for n in (["Ferien", "Feiertag", "Urlaub"] if de else ["School holidays", "Holiday", "Vacation"]):
+        if n not in profiles:
+            options.append({"value": f"profile:{n}", "label": f"Profil: {n} (neu)" if de else f"Profile: {n} (new)"})
+    days = WEEKDAYS_DE if de else WEEKDAYS_EN
+    options += [{"value": f"weekday:{i}", "label": (f"Plan von {d}" if de else f"Plan of {d}")} for i, d in enumerate(days)]
+    return selector.ObjectSelector(
+        selector.ObjectSelectorConfig(
+            multiple=True,
+            label_field="calendar",
+            description_field="target",
+            translation_key="calendar_rules",
+            fields={
+                "calendar": {"required": True, "selector": {"entity": {"domain": "calendar"}}},
+                "target": {
+                    "required": True,
+                    "selector": {"select": {"options": options, "custom_value": True, "mode": "dropdown"}},
+                },
+                "icon": {"required": False, "selector": {"icon": {}}},
+            },
+        )
+    )
+
+
+def _rules_key(rules: list[dict]) -> list[tuple[str, str]]:
+    """Regeln zum Vergleichen (ohne Symbol)."""
+    return [(r["calendar"], r["target"]) for r in rules or []]
+
+
+def _rules_text(hass, rules: list[dict]) -> str:
+    """Regeln lesbar für Rückfragen, z. B. „Schulferien Niedersachsen → Ferien“."""
+    if not rules:
+        return "–"
+    lines = []
+    for r in rules:
+        st = hass.states.get(r["calendar"])
+        cal = st.attributes.get("friendly_name", r["calendar"]) if st else r["calendar"]
+        target = r["target"].split(":", 1)[1] if r["target"].startswith("profile:") else r["target"]
+        if r["target"].startswith("weekday:"):
+            days = WEEKDAYS_DE if _german(hass) else WEEKDAYS_EN
+            target = days[int(target.split(":")[1])] if target.split(":")[1].isdigit() else target
+        lines.append(f"• {cal} → {target}")
+    return "\n".join(lines)
+
+
+def _profile_names(hass) -> list[str]:
+    """Profile aller Jalousien (für die Regeln der Zentrale)."""
+    names: list[str] = []
+    for c in hass.data.get(DOMAIN, {}).values():
+        for n in getattr(c, "profiles", {}) or {}:
+            if n not in names:
+                names.append(n)
+    return names
+
+
 class CoverOptionsFlow(config_entries.OptionsFlow):
     """Kontakte, Helligkeit, Kalender, Anzeige und Positions-Taster einer Jalousie."""
 
     async def async_step_init(self, user_input=None):
         opts = self.config_entry.options
+        coord = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         if user_input is not None:
             data = _flatten(user_input, dict(opts))
             data[CONF_PRESETS] = normalize_presets(data.get(CONF_PRESETS))
             for key in _OPTIONAL_ENTITIES:
                 if not data.get(key):
                     data.pop(key, None)
-            return self.async_create_entry(title="", data=data)
+            # alte Einstellung „freie Tage → Wochentag“ ist in den Kalender-Regeln aufgegangen
+            data[CONF_CALENDAR_RULES] = normalize_rules(data.get(CONF_CALENDAR_RULES))
+            data.pop(CONF_FREE_CALENDARS, None)
+            data.pop(CONF_FREE_DAY_PLAN, None)
+            data.pop(CONF_OWN_CALENDAR_RULES, None)
+            self._pending = data
+            # Weicht die Jalousie dadurch neu von der Zentrale ab? Dann erst nachfragen.
+            hub = hub_options(self.hass)
+            before = coord.calendar_rules if coord else normalize_rules(opts.get(CONF_CALENDAR_RULES))
+            if _rules_key(data[CONF_CALENDAR_RULES]) != _rules_key(before) and _rules_key(
+                data[CONF_CALENDAR_RULES]
+            ) != _rules_key(normalize_rules(hub.get(CONF_CALENDAR_RULES))):
+                return await self.async_step_deviation()
+            return await self._async_finish()
 
-        def _section(name: str, fields: dict, collapsed: bool = True):
-            return vol.Required(name), section(vol.Schema(fields), {"collapsed": collapsed})
+        return self._show_init(opts, coord)
+
+    async def async_step_deviation(self, user_input=None):
+        """Rückfrage: Kalender-Regeln dieser Jalousie weichen dann von der Zentrale ab."""
+        return self.async_show_menu(
+            step_id="deviation",
+            menu_options=["deviation_keep", "deviation_hub"],
+            description_placeholders={
+                "rules": _rules_text(self.hass, self._pending[CONF_CALENDAR_RULES]),
+                "hub": _rules_text(self.hass, normalize_rules(hub_options(self.hass).get(CONF_CALENDAR_RULES))),
+            },
+        )
+
+    async def async_step_deviation_keep(self, user_input=None):
+        return await self._async_finish()
+
+    async def async_step_deviation_hub(self, user_input=None):
+        hub = hub_options(self.hass)
+        self._pending[CONF_CALENDAR_RULES] = normalize_rules(hub.get(CONF_CALENDAR_RULES))
+        if hub.get(CONF_PROFILE_CALENDAR):
+            self._pending[CONF_PROFILE_CALENDAR] = hub[CONF_PROFILE_CALENDAR]
+        else:
+            self._pending.pop(CONF_PROFILE_CALENDAR, None)
+        return await self._async_finish()
+
+    async def _async_finish(self):
+        data = self._pending
+        coord = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        if coord:
+            # fehlende Profile aus den Regeln gleich anlegen (Kopie des Grundprofils)
+            await coord.async_ensure_profiles(
+                [r["target"].split(":", 1)[1] for r in data[CONF_CALENDAR_RULES] if r["target"].startswith("profile:")]
+            )
+        return self.async_create_entry(title="", data=data)
+
+    def _show_init(self, opts, coord):
 
         contacts = {
             vol.Optional(CONF_CONTACTS, **_suggested(opts, CONF_CONTACTS)): selector.EntitySelector(
@@ -189,18 +305,14 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
                 selector.NumberSelectorConfig(min=0, max=360, step=1, unit_of_measurement="min", mode="box")
             ),
         }
+        # Kalender: Regeln dieser Jalousie (die Zentrale trägt ihre hier ein; abweichen ist möglich)
+        rules_now = coord.calendar_rules if coord else normalize_rules(opts.get(CONF_CALENDAR_RULES))
+        cal_now = coord.profile_calendar if coord else opts.get(CONF_PROFILE_CALENDAR)
         calendars = {
-            vol.Optional(CONF_FREE_CALENDARS, **_suggested(opts, CONF_FREE_CALENDARS)): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar", multiple=True)
+            vol.Optional(CONF_CALENDAR_RULES, **_suggested({CONF_CALENDAR_RULES: rules_now}, CONF_CALENDAR_RULES)): _rule_selector(
+                self.hass, list(coord.profiles) if coord else []
             ),
-            vol.Optional(
-                CONF_FREE_DAY_PLAN, default=str(opts.get(CONF_FREE_DAY_PLAN, DEFAULT_FREE_DAY_PLAN))
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[str(i) for i in range(7)], translation_key="weekday", mode="dropdown"
-                )
-            ),
-            vol.Optional(CONF_PROFILE_CALENDAR, **_suggested(opts, CONF_PROFILE_CALENDAR)): selector.EntitySelector(
+            vol.Optional(CONF_PROFILE_CALENDAR, **_suggested({CONF_PROFILE_CALENDAR: cal_now}, CONF_PROFILE_CALENDAR)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="calendar")
             ),
         }
@@ -217,11 +329,7 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
                 [
                     _section("contacts_section", contacts, collapsed=not opts.get(CONF_CONTACTS)),
                     _section("lux_section", lux, collapsed=not opts.get(CONF_LUX_SENSOR)),
-                    _section(
-                        "calendar_section",
-                        calendars,
-                        collapsed=not (opts.get(CONF_FREE_CALENDARS) or opts.get(CONF_PROFILE_CALENDAR)),
-                    ),
+                    _section("calendar_section", calendars, collapsed=not rules_now),
                     _section("display_section", display, collapsed=not opts.get(CONF_INVERT)),
                     _section("presets_section", presets, collapsed=not opts.get(CONF_OWN_PRESETS)),
                 ]
@@ -230,25 +338,114 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="init", data_schema=schema)
 
 
+HUB_SECTIONS = {
+    "hub_presets_section": (CONF_PRESETS,),
+    "hub_calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
+}
+
+
 class HubOptionsFlow(config_entries.OptionsFlow):
-    """Positions-Taster für alle Jalousien (eigener Dialog der Zentrale)."""
+    """Zentrale: Positions-Taster und Kalender-Regeln. Die Regeln werden beim Speichern in alle
+    Jalousien geschrieben; weicht eine Jalousie bisher ab, wird vorher gefragt."""
 
     async def async_step_init(self, user_input=None):
         return await self.async_step_hub(user_input)
 
+    def _cover_entries(self):
+        return [
+            e for e in self.hass.config_entries.async_entries(DOMAIN) if e.data.get(CONF_KIND) != KIND_HUB
+        ]
+
     async def async_step_hub(self, user_input=None):
         opts = self.config_entry.options
         if user_input is not None:
-            return self.async_create_entry(
-                title="", data={**opts, CONF_PRESETS: normalize_presets(user_input.get(CONF_PRESETS))}
-            )
-        return self.async_show_form(
-            step_id="hub",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(
-                        CONF_PRESETS, default=opts.get(CONF_PRESETS, DEFAULT_PRESETS)
-                    ): PRESET_SELECTOR,
-                }
+            flat: dict = {}
+            for name, keys in HUB_SECTIONS.items():
+                values = user_input.get(name)
+                if isinstance(values, dict):
+                    flat.update(values)
+                else:
+                    flat.update({k: opts[k] for k in keys if k in opts})
+            data = {
+                **opts,
+                CONF_PRESETS: normalize_presets(flat.get(CONF_PRESETS)),
+                CONF_CALENDAR_RULES: normalize_rules(flat.get(CONF_CALENDAR_RULES)),
+            }
+            if flat.get(CONF_PROFILE_CALENDAR):
+                data[CONF_PROFILE_CALENDAR] = flat[CONF_PROFILE_CALENDAR]
+            else:
+                data.pop(CONF_PROFILE_CALENDAR, None)
+            self._pending = data
+            old_rules = normalize_rules(opts.get(CONF_CALENDAR_RULES))
+            changed = _rules_key(data[CONF_CALENDAR_RULES]) != _rules_key(old_rules) or data.get(
+                CONF_PROFILE_CALENDAR
+            ) != opts.get(CONF_PROFILE_CALENDAR)
+            # Jalousien, deren Regeln vom bisherigen Stand der Zentrale abweichen
+            self._deviating = []
+            if changed:
+                for entry in self._cover_entries():
+                    coord = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+                    rules = coord.calendar_rules if coord else normalize_rules(entry.options.get(CONF_CALENDAR_RULES))
+                    if _rules_key(rules) != _rules_key(old_rules):
+                        self._deviating.append((entry, rules))
+            if changed and self._deviating:
+                return await self.async_step_hub_confirm()
+            return await self._async_finish(overwrite=changed)
+
+        rules = normalize_rules(opts.get(CONF_CALENDAR_RULES))
+        presets = {
+            vol.Optional(CONF_PRESETS, default=opts.get(CONF_PRESETS, DEFAULT_PRESETS)): PRESET_SELECTOR,
+        }
+        calendars = {
+            vol.Optional(CONF_CALENDAR_RULES, **_suggested({CONF_CALENDAR_RULES: rules}, CONF_CALENDAR_RULES)): _rule_selector(
+                self.hass, _profile_names(self.hass)
             ),
+            vol.Optional(CONF_PROFILE_CALENDAR, **_suggested(opts, CONF_PROFILE_CALENDAR)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="calendar")
+            ),
+        }
+        schema = vol.Schema(
+            dict(
+                [
+                    _section("hub_calendar_section", calendars, collapsed=False),
+                    _section("hub_presets_section", presets, collapsed=True),
+                ]
+            )
         )
+        return self.async_show_form(step_id="hub", data_schema=schema)
+
+    async def async_step_hub_confirm(self, user_input=None):
+        """Rückfrage: einzelne Jalousien haben andere Kalender als die Zentrale bisher."""
+        lines = [f"**{e.title}**\n{_rules_text(self.hass, rules)}" for e, rules in self._deviating]
+        return self.async_show_menu(
+            step_id="hub_confirm",
+            menu_options=["hub_overwrite_all", "hub_keep_deviations"],
+            description_placeholders={
+                "covers": "\n\n".join(lines),
+                "new": _rules_text(self.hass, self._pending[CONF_CALENDAR_RULES]),
+            },
+        )
+
+    async def async_step_hub_overwrite_all(self, user_input=None):
+        return await self._async_finish(overwrite=True, keep=set())
+
+    async def async_step_hub_keep_deviations(self, user_input=None):
+        return await self._async_finish(overwrite=True, keep={e.entry_id for e, _ in self._deviating})
+
+    async def _async_finish(self, overwrite: bool, keep: set | None = None):
+        """Regeln der Zentrale in die Jalousien schreiben (außer den behaltenen Abweichungen)."""
+        data = self._pending
+        if overwrite:
+            keep = keep or set()
+            for entry in self._cover_entries():
+                if entry.entry_id in keep:
+                    continue
+                new_opts = {**entry.options, CONF_CALENDAR_RULES: data[CONF_CALENDAR_RULES]}
+                new_opts.pop(CONF_OWN_CALENDAR_RULES, None)
+                if data.get(CONF_PROFILE_CALENDAR):
+                    new_opts[CONF_PROFILE_CALENDAR] = data[CONF_PROFILE_CALENDAR]
+                else:
+                    new_opts.pop(CONF_PROFILE_CALENDAR, None)
+                # löst das Neuladen der Jalousie aus (fehlende Profile werden dabei angelegt)
+                self.hass.config_entries.async_update_entry(entry, options=new_opts)
+        return self.async_create_entry(title="", data=data)
