@@ -1,0 +1,73 @@
+name: Auto Release (JAHR.MONAT.N)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'custom_components/cover_control_schedule/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Nächste Versionsnummer (JAHR.MONAT.N wie Tuya Local) berechnen
+        id: ver
+        # N zählt die Releases im Monat ab 0: 2027.1.0, 2027.1.1, … Monat ohne führende Null.
+        # Alte Tags im Format JAHR.MONAT.TAG zählen mit, damit die neue Version immer höher ist
+        # (aus 2026.12.07 wird z. B. 2026.12.8).
+        run: |
+          PREFIX=$(TZ="Europe/Berlin" date +"%Y.%-m")
+          git fetch --tags
+          NEXT=0
+          for t in $(git tag -l "${PREFIX}.*"); do
+            if [[ "$t" =~ ^${PREFIX//./\\.}\.([0-9]+)$ ]]; then
+              N=$((10#${BASH_REMATCH[1]}))
+              if (( N >= NEXT )); then NEXT=$((N + 1)); fi
+            fi
+          done
+          NEW_VER="${PREFIX}.${NEXT}"
+          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Version in manifest.json aktualisieren
+        run: |
+          jq --arg v "${{ steps.ver.outputs.version }}" '.version = $v' \
+            custom_components/cover_control_schedule/manifest.json > manifest.tmp && \
+            mv manifest.tmp custom_components/cover_control_schedule/manifest.json
+
+      - name: manifest.json committen & taggen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add custom_components/cover_control_schedule/manifest.json
+          # Steht die Version schon in manifest.json, gibt es nichts zu committen –
+          # dann nur noch das Release erstellen.
+          if git diff --cached --quiet; then
+            echo "manifest.json hat schon ${{ steps.ver.outputs.version }}"
+            exit 0
+          fi
+          git commit -m "Bump version to ${{ steps.ver.outputs.version }} [skip ci]"
+          git pull --rebase origin main || {
+            jq --arg v "${{ steps.ver.outputs.version }}" '.version = $v' \
+              custom_components/cover_control_schedule/manifest.json > manifest.tmp && \
+              mv manifest.tmp custom_components/cover_control_schedule/manifest.json
+            git add custom_components/cover_control_schedule/manifest.json
+            git rebase --continue
+          }
+          git push origin main
+
+      - name: GitHub Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.version }}
+          name: ${{ steps.ver.outputs.version }}
+          generate_release_notes: true

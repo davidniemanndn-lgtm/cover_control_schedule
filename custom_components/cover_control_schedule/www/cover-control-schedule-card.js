@@ -1,0 +1,1464 @@
+/*
+ * Cover Control & Schedule – Lovelace-Karten
+ *   custom:cover-control-schedule-card      eine Jalousie (Prism-Look, Positions-Taster, Zeitplan)
+ *   custom:cover-control-schedule-hub-card  Zentrale für mehrere Jalousien
+ *
+ * Optik angelehnt an "prism-shutter" aus dem Prism Dashboard (BangerTech, MIT License).
+ * Die Karte baut ihr DOM nur einmal auf und ändert danach nur Text, Klassen und Breiten:
+ * Taster flackern nicht und Klicks gehen nicht verloren.
+ */
+(() => {
+  const DOMAIN = "cover_control_schedule";
+  const VERSION = "2026.12.4";
+
+  // ------------------------------------------------------------------ Texte
+  const TEXTS = {
+    de: {
+      closed: "Geschlossen", open: "Offen", open_pct: "% offen", opening: "Öffnet …", closing: "Schließt …",
+      unavailable: "Nicht erreichbar", automation: "Automatik", schedule: "Zeitplan",
+      opens_at: "öffnet {t}", closes_at: "schließt {t}", auto_on: "Automatik aktiv", auto_off: "Automatik aus",
+      profile: "Profil", active: "aktiv", activate: "Aktivieren", mode: "Modus",
+      modes: { weekdays_weekend: "Werktage + Wochenende", weekdays_sat_sun: "Mo–Fr + Sa + So", mon_sat_sun: "Mo–Sa + So", daily: "Täglich", custom: "Eigener Wochenplan" },
+      cell_hint: "Symbol antippen: Uhrzeit → Sonne → Helligkeit", unchanged: "unverändert", tomorrow: "morgen",
+      auto_on_hint: "An – die Jalousie fährt nach diesem Zeitplan", auto_off_hint: "Aus – der Zeitplan fährt die Jalousie nicht",
+      trig_open_sun: "Sonnenaufgang", trig_close_sun: "Sonnenuntergang",
+      groups: { wd: "Mo–Fr", we: "Sa–So", sa: "Samstag", ms: "Mo–Sa", su: "Sonntag", all: "Täglich",
+        d0: "Montag", d1: "Dienstag", d2: "Mittwoch", d3: "Donnerstag", d4: "Freitag", d5: "Samstag", d6: "Sonntag" },
+      days_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+      open_ev: "Öffnen", close_ev: "Schließen", trig_time: "Uhrzeit", trig_sun: "Sonne", trig_lux: "Helligkeit",
+      position: "Position", offset: "Versatz", latest: "spätestens", earliest: "frühestens",
+      from: "ab", until: "bis", threshold: "Schwelle", save: "Speichern", saved: "Gespeichert",
+      discard: "Verwerfen", today: "Heute", week: "Wochenübersicht", new_profile: "Neues Profil",
+      rename: "Umbenennen", delete: "Löschen", period: "Zeitraum", period_none: "kein Zeitraum",
+      name: "Name", ok: "OK", cancel: "Abbrechen", remove_period: "Zeitraum entfernen",
+      contacts_open: "{c} offen", close_waits: "Schließen wartet", vent: "Lüftungsposition {p} %",
+      sun_hint: "Sonnenauf-/-untergang ± Versatz, frühestens/spätestens wie unten",
+      lux_hint: "Fährt, sobald die Helligkeit {d} Min. über/unter der Schwelle liegt",
+      col_open_time: "Öffnen", col_close_time: "Schließen", col_open_from: "Öffnen ab", col_close_until: "Schließen bis",
+      unsaved: "Nicht gespeicherte Änderungen", no_schedule: "Für diese Jalousie ist kein Zeitplan eingerichtet.",
+      del_confirm: "Profil „{p}“ löschen?", base_hint: "Grundprofil", run_open: "Jetzt öffnen", run_close: "Jetzt schließen",
+      hub_title: "Jalousien-Zentrale", covers: "Jalousien", all: "Alle", none: "Keine", selected: "{n} von {m} ausgewählt",
+      move: "Fahren", profiles: "Profile", apply: "Übernehmen", week_plan: "Wochenplan", plan_of: "Plan von",
+      to: "Nach", active_profile: "Aktives Profil", new_profile_dots: "Neues Profil …", copy: "In Auswahl kopieren",
+      set_slot: "Zeiten für alle setzen", set: "Setzen", result_skipped: "übersprungen", tap_hint: "Tippen: Profil wählen · Lange drücken: Zeitraum, Umbenennen, Löschen",
+      nothing_selected: "Keine Jalousie ausgewählt.", new_in_selected: "Neues Profil in Auswahl",
+      on: "Ein", off: "Aus", auto_count: "{n}/{m} an",
+    },
+    en: {
+      closed: "Closed", open: "Open", open_pct: "% open", opening: "Opening …", closing: "Closing …",
+      unavailable: "Unavailable", automation: "Automation", schedule: "Schedule",
+      opens_at: "opens {t}", closes_at: "closes {t}", auto_on: "Automation on", auto_off: "Automation off",
+      profile: "Profile", active: "active", activate: "Activate", mode: "Mode",
+      modes: { weekdays_weekend: "Weekdays + weekend", weekdays_sat_sun: "Mon–Fri + Sat + Sun", mon_sat_sun: "Mon–Sat + Sun", daily: "Daily", custom: "Custom week plan" },
+      cell_hint: "Tap the icon: time → sun → illuminance", unchanged: "unchanged", tomorrow: "tomorrow",
+      auto_on_hint: "On – the cover moves on this schedule", auto_off_hint: "Off – the schedule does not move the cover",
+      trig_open_sun: "Sunrise", trig_close_sun: "Sunset",
+      groups: { wd: "Mon–Fri", we: "Sat–Sun", sa: "Saturday", ms: "Mon–Sat", su: "Sunday", all: "Daily",
+        d0: "Monday", d1: "Tuesday", d2: "Wednesday", d3: "Thursday", d4: "Friday", d5: "Saturday", d6: "Sunday" },
+      days_short: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+      open_ev: "Open", close_ev: "Close", trig_time: "Time", trig_sun: "Sun", trig_lux: "Illuminance",
+      position: "Position", offset: "Offset", latest: "at the latest", earliest: "at the earliest",
+      from: "from", until: "until", threshold: "Threshold", save: "Save", saved: "Saved",
+      discard: "Discard", today: "Today", week: "Week overview", new_profile: "New profile",
+      rename: "Rename", delete: "Delete", period: "Period", period_none: "no period",
+      name: "Name", ok: "OK", cancel: "Cancel", remove_period: "Remove period",
+      contacts_open: "{c} open", close_waits: "closing waits", vent: "Vent position {p} %",
+      sun_hint: "Sunrise/sunset ± offset, earliest/latest as below",
+      lux_hint: "Moves once illuminance stays above/below the threshold for {d} min",
+      col_open_time: "Open", col_close_time: "Close", col_open_from: "Open from", col_close_until: "Close until",
+      unsaved: "Unsaved changes", no_schedule: "This cover has no schedule set up.",
+      del_confirm: "Delete profile “{p}”?", base_hint: "Base profile", run_open: "Open now", run_close: "Close now",
+      hub_title: "Cover hub", covers: "Covers", all: "All", none: "None", selected: "{n} of {m} selected",
+      move: "Move", profiles: "Profiles", apply: "Apply", week_plan: "Week plan", plan_of: "Plan of",
+      to: "To", active_profile: "Active profile", new_profile_dots: "New profile …", copy: "Copy to selection",
+      set_slot: "Set times for all", set: "Set", result_skipped: "skipped", tap_hint: "Tap: select profile · Long press: period, rename, delete",
+      nothing_selected: "No cover selected.", new_in_selected: "New profile in selection",
+      on: "On", off: "Off", auto_count: "{n}/{m} on",
+    },
+  };
+  const GROUPS = {
+    weekdays_weekend: ["wd", "we"], weekdays_sat_sun: ["wd", "sa", "su"], mon_sat_sun: ["ms", "su"], daily: ["all"],
+    custom: ["d0", "d1", "d2", "d3", "d4", "d5", "d6"],
+  };
+  const GROUP_ICONS = {
+    wd: "mdi:briefcase-outline", we: "mdi:sofa-outline", sa: "mdi:cart-outline", ms: "mdi:calendar-week", su: "mdi:sofa-outline",
+    all: "mdi:calendar-today", d0: "mdi:alpha-m-circle-outline", d1: "mdi:alpha-d-circle-outline",
+    d2: "mdi:alpha-m-circle-outline", d3: "mdi:alpha-d-circle-outline", d4: "mdi:alpha-f-circle-outline",
+    d5: "mdi:alpha-s-circle-outline", d6: "mdi:alpha-s-circle-outline",
+  };
+
+  const lang = (hass) => ((hass?.locale?.language || hass?.language || "en").startsWith("de") ? "de" : "en");
+  const txt = (hass) => TEXTS[lang(hass)];
+  const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ""));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const toMin = (hhmm) => { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+
+  /** Doppelte Gerätenamen wie "Jakob Jalousie Jakob Jalousie" kürzen. */
+  function cleanName(name) {
+    const s = String(name || "").trim();
+    const words = s.split(/\s+/);
+    if (words.length % 2 === 0) {
+      const half = words.length / 2;
+      if (words.slice(0, half).join(" ") === words.slice(half).join(" ")) return words.slice(0, half).join(" ");
+    }
+    return s;
+  }
+
+  function findSchedule(hass, cover) {
+    if (!hass || !cover) return null;
+    for (const [id, st] of Object.entries(hass.states)) {
+      if (id.startsWith("sensor.") && st.attributes?.cover_entity === cover && st.attributes?.profiles) return st;
+    }
+    return null;
+  }
+  function findHub(hass) {
+    if (!hass) return null;
+    for (const [id, st] of Object.entries(hass.states)) {
+      if (id.startsWith("sensor.") && st.attributes?.cover_control_schedule_hub) return st;
+    }
+    return null;
+  }
+  /** Prism hell? "prism_light" immer, "prism_auto" (Standard) wie der Hell-/Dunkelmodus von HA. */
+  const isLight = (style, hass) => style === "prism_light" || ((style || "prism_auto") === "prism_auto" && hass?.themes?.darkMode === false);
+  const STYLE_FIELD = { name: "card_style", selector: { select: { mode: "dropdown", options: [
+    { value: "prism_auto", label: "Prism automatisch (hell/dunkel wie HA)" },
+    { value: "prism", label: "Prism dunkel" },
+    { value: "prism_light", label: "Prism hell" },
+  ] } } };
+
+  function allSchedules(hass) {
+    const out = [];
+    if (!hass) return out;
+    for (const [id, st] of Object.entries(hass.states)) {
+      if (id.startsWith("sensor.") && st.attributes?.cover_entity && st.attributes?.profiles) out.push(st);
+    }
+    return out;
+  }
+  function coverPos(st) {
+    if (!st) return 0;
+    const p = st.attributes?.current_position;
+    if (p !== undefined && p !== null) return Number(p);
+    return st.state === "open" ? 100 : 0;
+  }
+  async function callWithResponse(hass, service, data) {
+    try {
+      const res = await hass.callWS({ type: "call_service", domain: DOMAIN, service, service_data: data, return_response: true });
+      return res?.response || {};
+    } catch (e) {
+      // Ältere Dienste ohne Antwort
+      if (String(e?.message || e).includes("response")) { await hass.callService(DOMAIN, service, data); return {}; }
+      throw e;
+    }
+  }
+
+  // Grundlook wie die ezaiot-Karte im Prism-Design (Glas-Look mit Neumorphismus):
+  // erhabene Flächen (--pz-surface/--pz-raised), eingelassene Bereiche (--pz-inset),
+  // aktive Taster eingedrückt mit leuchtendem Symbol und farbigem Ring. Hell/dunkel über .light.
+  const PRISM_CSS = `
+    :host { display: block; }
+    .card {
+      --pz-accent: #fb923c;
+      --pz-blue: #38bdf8;
+      --pz-blue-2: #0ea5e9;
+      --pz-blue-ink: var(--pz-blue);
+      --pz-green: #4ade80;
+      --pz-red: #f87171;
+      --pz-amber: #fbbf24;
+      --pz-text: #f4f4f5;
+      --pz-muted: #a1a1aa;
+      --pz-surface: linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015));
+      --pz-raised: 5px 5px 12px rgba(0, 0, 0, 0.45), -3px -3px 9px rgba(255, 255, 255, 0.045);
+      --pz-inset-bg: rgba(0, 0, 0, 0.22);
+      --pz-inset: inset 3px 3px 8px rgba(0, 0, 0, 0.5), inset -2px -2px 6px rgba(255, 255, 255, 0.045);
+      --pz-ring: rgba(255, 255, 255, 0.09);
+      --pz-past: rgba(0, 0, 0, 0.32);
+      --pz-base: var(--ha-card-background, var(--card-background-color, #1c1c1e));
+      position: relative; box-sizing: border-box; padding: 18px; border-radius: 28px;
+      color: var(--pz-text); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015) 45%, rgba(0, 0, 0, 0.12)), var(--pz-base);
+      border: 1px solid var(--pz-ring);
+      box-shadow: 0 24px 50px -22px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+      user-select: none; -webkit-user-select: none;
+    }
+    .card.light {
+      --pz-text: #1e293b;
+      --pz-muted: #64748b;
+      --pz-surface: linear-gradient(145deg, #f6f8fb, #e9eef5);
+      --pz-raised: 5px 5px 11px #c3ccd9, -5px -5px 11px #ffffff;
+      --pz-inset-bg: #e6ebf2;
+      --pz-inset: inset 3px 3px 7px #c8d0dc, inset -3px -3px 7px #ffffff;
+      --pz-ring: rgba(255, 255, 255, 0.9);
+      --pz-blue-ink: #0284c7;
+      --pz-past: rgba(255, 255, 255, 0.45);
+      background:
+        radial-gradient(120% 60% at 15% 0%, rgba(56, 189, 248, 0.12), transparent 60%),
+        radial-gradient(120% 70% at 100% 100%, rgba(251, 146, 60, 0.08), transparent 60%),
+        linear-gradient(160deg, rgba(248, 250, 252, 0.94), rgba(226, 232, 240, 0.94));
+      box-shadow: 0 24px 50px -26px rgba(15, 23, 42, 0.35), inset 0 1px 0 #fff;
+    }
+    .hidden { display: none !important; }
+
+    /* Kopf: Symbol, Name, Status; rechts Automatik-Symbol und Pfeil */
+    .header { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+    .icon-box {
+      width: 44px; height: 44px; min-width: 44px; border-radius: 50%; cursor: pointer; box-sizing: border-box;
+      display: flex; align-items: center; justify-content: center; color: var(--pz-muted);
+      background: var(--pz-surface); box-shadow: var(--pz-raised); border: 1.5px solid transparent;
+      transition: color .25s, box-shadow .25s, border-color .25s, background .25s;
+    }
+    .icon-box ha-icon { --mdc-icon-size: 22px; }
+    .card.is-open .icon-box {
+      color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+      border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent);
+    }
+    .card.is-open .icon-box ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
+    .info { display: flex; flex-direction: column; justify-content: center; min-height: 44px; flex: 1; min-width: 0; cursor: pointer; }
+    .title { font-size: 1.05rem; font-weight: 600; color: var(--pz-text); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subtitle { font-size: 0.78rem; color: var(--pz-muted); margin-top: 3px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hdr-right { display: flex; gap: 8px; align-items: center; }
+    .mini-btn {
+      width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
+      color: var(--pz-muted); background: var(--pz-surface); box-shadow: var(--pz-raised); box-sizing: border-box;
+      border: 1.5px solid transparent; transition: color .2s, box-shadow .2s, border-color .2s; -webkit-tap-highlight-color: transparent;
+    }
+    .mini-btn ha-icon { --mdc-icon-size: 18px; transition: transform .25s; }
+    .mini-btn:active { box-shadow: var(--pz-inset); }
+    .mini-btn.on {
+      color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+      border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent);
+    }
+    .mini-btn.on ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
+    .mini-btn.rot ha-icon { transform: rotate(180deg); }
+
+    /* Positionslinie: eingelassen, Füllung leuchtend blau */
+    .slider-track {
+      height: 12px; border-radius: 12px; margin-bottom: 16px; position: relative; overflow: hidden; cursor: pointer; touch-action: none;
+      background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+    }
+    .slider-fill {
+      position: absolute; top: 0; left: 0; bottom: 0; border-radius: 12px; transition: width .5s ease-out;
+      background: linear-gradient(90deg, var(--pz-blue-2), var(--pz-blue));
+      box-shadow: 0 0 10px color-mix(in srgb, var(--pz-blue) 55%, transparent);
+    }
+
+    /* Taster: erhaben, aktiv eingedrückt mit Ring und leuchtendem Symbol */
+    .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; }
+    .btn {
+      height: 46px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
+      color: var(--pz-muted); background: var(--pz-surface); box-shadow: var(--pz-raised); cursor: pointer;
+      font-size: 0.85rem; font-weight: 500; border: none;
+      transition: color .2s, box-shadow .2s, background .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    @media (hover: hover) { .btn:hover:not(.active):not([disabled]) { color: var(--pz-text); } }
+    .btn:active { box-shadow: var(--pz-inset); }
+    .btn.active {
+      --pz-c: var(--pz-blue);
+      color: var(--pz-c); background: var(--pz-inset-bg);
+      box-shadow: var(--pz-inset), 0 0 0 1.5px color-mix(in srgb, var(--pz-c) 60%, transparent);
+    }
+    .btn.active ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-c) 80%, transparent)); }
+    .btn.primary {
+      color: #fff; background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      box-shadow: 0 6px 16px -4px rgba(14, 165, 233, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+    .btn[disabled] { opacity: .4; pointer-events: none; }
+
+    /* Positions-Taster: eingelassener Rahmen mit erhabenen Tastern */
+    .bar { display: none; }
+    .bar.show { display: block; margin-top: 12px; }
+    .chip-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 8px;
+      padding: 10px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+    }
+    .chip {
+      min-height: 38px; padding: 6px 4px; border-radius: 12px; box-sizing: border-box; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised);
+      font-size: 0.75rem; font-weight: 500; border: 1.5px solid transparent;
+      transition: color .2s, box-shadow .2s, border-color .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    }
+    .chip ha-icon { --mdc-icon-size: 16px; }
+    .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .chip:active { box-shadow: var(--pz-inset); }
+    .chip.active {
+      color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
+      border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent);
+    }
+    .chip.active ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
+
+    /* Schalter wie bei der ezaiot-Karte */
+    .toggle { width: 44px; min-width: 44px; height: 24px; border-radius: 14px; position: relative; cursor: pointer;
+      background: var(--pz-inset-bg); box-shadow: var(--pz-inset); transition: background .2s, box-shadow .2s; }
+    .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+      background: #d4d4d8; box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.45); transition: transform .2s; }
+    .card.light .toggle::after { background: #fff; }
+    .toggle.on { background: rgba(56, 189, 248, 0.4); box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.35), 0 0 10px rgba(56, 189, 248, 0.35); }
+    .toggle.on::after { transform: translateX(20px); background: #fff; }
+
+    /* Zeitplan-Bereich */
+    .panel { overflow: hidden; max-height: 0; opacity: 0; transition: max-height .3s ease, opacity .3s ease, margin .3s ease; }
+    .panel.show { max-height: 5000px; opacity: 1; margin-top: 16px; }
+    .sect { padding-top: 14px; margin-top: 14px; position: relative; }
+    .sect::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.55), transparent); }
+    .sect:first-child { margin-top: 0; }
+    .sect-title { display: flex; align-items: center; gap: 8px; color: var(--pz-text); font-weight: 600; font-size: 1rem; margin-bottom: 10px; }
+    .sect-title ha-icon { color: var(--pz-blue-ink); filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.6)); }
+    .sect-title .sub { margin-left: auto; color: var(--pz-muted); font-weight: 400; font-size: 0.78rem; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+    .row .lab { color: var(--pz-muted); font-size: 0.82rem; min-width: 84px; }
+    .grow { flex: 1; min-width: 0; }
+    .muted { color: var(--pz-muted); font-size: 0.75rem; line-height: 1.35; }
+    .warn { color: var(--pz-amber); }
+    .lab-line { color: var(--pz-muted); font-size: 0.75rem; margin: 6px 0 -2px; }
+    select, input[type=time], input[type=text], input[type=date] {
+      border: none; border-radius: 12px; padding: 8px 10px; min-height: 38px; box-sizing: border-box; max-width: 100%;
+      background: var(--pz-inset-bg); box-shadow: var(--pz-inset); color: var(--pz-text);
+      font-size: 0.85rem; font-family: inherit; color-scheme: dark;
+    }
+    .card.light select, .card.light input { color-scheme: light; }
+    select { flex: 1; min-width: 0; }
+    select option { background: var(--pz-base); color: var(--pz-text); }
+
+    .auto-box {
+      display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 4px 0 12px; border-radius: 16px; cursor: pointer;
+      background: var(--pz-surface); box-shadow: var(--pz-raised); border: 1.5px solid transparent; -webkit-tap-highlight-color: transparent;
+    }
+    .auto-box.on { border-color: color-mix(in srgb, var(--pz-blue) 45%, transparent); }
+    .auto-box .ab-icon { width: 38px; height: 38px; min-width: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      color: var(--pz-muted); background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+    .auto-box.on .ab-icon { color: var(--pz-blue-ink); }
+    .auto-box.on .ab-icon ha-icon { filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.7)); }
+    .auto-box .ab-text { flex: 1; min-width: 0; }
+    .auto-box .ab-title { font-weight: 600; font-size: 0.9rem; color: var(--pz-text); }
+
+    .stepper { display: flex; align-items: center; gap: 6px; }
+    .stepper .v { min-width: 64px; text-align: center; font-size: 0.85rem; color: var(--pz-blue-ink); font-weight: 500; }
+    .stepper .s { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
+      color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised); }
+    .stepper .s:active { box-shadow: var(--pz-inset); }
+    .stepper .s ha-icon { --mdc-icon-size: 16px; }
+
+    .times { display: grid; grid-template-columns: minmax(78px, auto) 1fr 1fr; gap: 8px 10px; align-items: center;
+      padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+    .times .h { color: var(--pz-muted); font-size: 0.72rem; text-align: center; }
+    .times .g { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--pz-text); font-size: 0.75rem; text-align: center; }
+    .times .g ha-icon { --mdc-icon-size: 20px; color: var(--pz-blue-ink); }
+    .times input, .times .est { background: var(--pz-surface); box-shadow: var(--pz-raised); }
+    .cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .cell input { flex: 1; min-width: 0; }
+    .cell .trig { width: 34px; min-width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+      color: var(--pz-muted); background: var(--pz-surface); box-shadow: var(--pz-raised); }
+    .cell .trig:active { box-shadow: var(--pz-inset); }
+    .cell .trig ha-icon { --mdc-icon-size: 17px; }
+    .cell .trig.sun { color: var(--pz-amber); } .cell .trig.lux { color: var(--pz-green); }
+    .cell .est { flex: 1; min-height: 38px; display: flex; align-items: center; padding: 0 10px; border-radius: 12px; box-sizing: border-box;
+      font-size: 0.82rem; color: var(--pz-text); white-space: nowrap; overflow: hidden; }
+
+    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+    .actions .btn { padding: 0 16px; height: 42px; border-radius: 14px; }
+    .icon-row { display: flex; gap: 8px; }
+    .inline-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    .inline-form input { flex: 1; min-width: 120px; }
+    .inline-form .btn { height: 38px; border-radius: 12px; }
+    .pill { font-size: 0.72rem; color: var(--pz-muted); white-space: nowrap; }
+
+    /* Wochenübersicht: eingelassener Rahmen, Vergangenes dezent abgedunkelt, Uhrzeit-Schildchen */
+    .week { display: grid; grid-template-columns: 22px 1fr; gap: 4px 6px; align-items: center; font-size: 0.68rem;
+      padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+    .week .d { color: var(--pz-muted); }
+    .week .d.today { color: var(--pz-blue-ink); font-weight: 700; }
+    .week .track { position: relative; height: 18px; border-radius: 6px; overflow: hidden; background: var(--pz-inset-bg); }
+    .week .o { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(14, 165, 233, 0.75), rgba(56, 189, 248, 0.9));
+      display: flex; align-items: center; justify-content: center; color: #fff; white-space: nowrap; overflow: hidden; font-weight: 600; }
+    .week .w { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(251, 191, 36, 0.4) 0 3px, transparent 3px 6px); }
+    .week .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pz-amber); z-index: 2; }
+    .week .past { position: absolute; top: 0; bottom: 0; left: 0; background: var(--pz-past); z-index: 1; }
+    .week .scale { position: relative; height: 18px; color: var(--pz-muted); font-size: 0.62rem; }
+    .week .scale span { position: absolute; top: 3px; transform: translateX(-50%); }
+    .week .scale span:first-child { transform: none; }
+    .week .scale span:nth-child(5) { transform: translateX(-100%); }
+    .week .scale .nowtag { top: 0; background: var(--pz-blue-2); color: #fff; font-weight: 700; padding: 1px 5px; border-radius: 6px; z-index: 3; transform: translateX(-50%) !important; }
+
+    @media (max-width: 768px) {
+      .card { padding: 14px; border-radius: 24px; }
+      .header { margin-bottom: 12px; }
+      .slider-track { height: 10px; margin-bottom: 12px; }
+      .controls .btn { height: 42px; border-radius: 14px; }
+    }
+  `;
+
+  // ------------------------------------------------------------------ Wochenübersicht
+  /** Wochenbalken wie bei der ezaiot-Karte: Vergangenes ausgegraut, Schildchen mit der Uhrzeit über dem Jetzt-Strich. */
+  function weekHtml(days, t) {
+    if (!days || !days.length) return "";
+    const now = new Date();
+    const todayIdx = (now.getDay() + 6) % 7;
+    const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+    const nowTxt = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const pct = (m) => (m / 1440) * 100;
+    let html = `<div class="week"><div></div><div class="scale top">
+      <span style="left:0">0</span><span style="left:25%">6</span><span style="left:50%">12</span><span style="left:75%">18</span><span style="left:100%">24</span>
+      <span class="nowtag" style="left:${nowPct}%">${nowTxt}</span></div>`;
+    days.forEach((d, i) => {
+      const o = toMin(d.open), c = toMin(d.close);
+      const width = Math.max(0, pct(c - o));
+      let inner = "";
+      const label = width > 30 ? `${d.open_sun ? "☀" : ""}${d.open}–${d.close_sun ? "☀" : ""}${d.close}` : width > 14 ? d.open : "";
+      inner += `<div class="o" style="left:${pct(o)}%;width:${width}%">${label}</div>`;
+      for (const k of ["open_window", "close_window"]) {
+        if (d[k]) {
+          const a = toMin(d[k][0]), b = toMin(d[k][1]);
+          inner += `<div class="w" style="left:${pct(a)}%;width:${Math.max(0.6, pct(b - a))}%"></div>`;
+        }
+      }
+      if (i < todayIdx) inner += `<div class="past" style="width:100%"></div>`;
+      if (i === todayIdx) inner += `<div class="past" style="width:${nowPct}%"></div><div class="now" style="left:${nowPct}%"></div>`;
+      html += `<div class="d ${i === todayIdx ? "today" : ""}">${t.days_short[i]}</div><div class="track">${inner}</div>`;
+    });
+    return html + `</div>`;
+  }
+
+  /**
+   * Sonnenauf-/-untergang eines Tages in Minuten (Ortszeit), berechnet aus dem Standort von HA.
+   * Rechenweg wie in suncalc (Vladimir Agafonkin, BSD-Lizenz). Ohne Standort: Termin aus sun.sun.
+   */
+  function sunTime(hass, rising, date) {
+    const lat = hass?.config?.latitude, lng = hass?.config?.longitude;
+    if (typeof lat !== "number" || typeof lng !== "number") {
+      const iso = hass?.states["sun.sun"]?.attributes?.[rising ? "next_rising" : "next_setting"];
+      if (!iso) return null;
+      const d = new Date(iso);
+      return d.getHours() * 60 + d.getMinutes();
+    }
+    const rad = Math.PI / 180, dayMs = 86400000, J1970 = 2440588, J2000 = 2451545, J0 = 0.0009, e = rad * 23.4397;
+    const day = new Date(date || Date.now()); day.setHours(12, 0, 0, 0);
+    const toDays = (d) => d.valueOf() / dayMs - 0.5 + J1970 - J2000;
+    const fromJulian = (j) => new Date((j + 0.5 - J1970) * dayMs);
+    const lw = rad * -lng, phi = rad * lat;
+    const n = Math.round(toDays(day) - J0 - lw / (2 * Math.PI));
+    const transit = (ht) => J0 + (ht + lw) / (2 * Math.PI) + n;
+    const ds = transit(0);
+    const M = rad * (357.5291 + 0.98560028 * ds);
+    const L = M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + rad * 102.9372 + Math.PI;
+    const dec = Math.asin(Math.sin(e) * Math.sin(L));
+    const solarJ = (x) => J2000 + x + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+    const cosW = (Math.sin(rad * -0.833) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+    if (cosW < -1 || cosW > 1) return null; // Polartag/-nacht
+    const jNoon = solarJ(ds), jSet = solarJ(transit(Math.acos(cosW)));
+    const tm = fromJulian(rising ? jNoon - (jSet - jNoon) : jSet);
+    return tm.getHours() * 60 + tm.getMinutes();
+  }
+  /** Nächster Tag (ab heute), der zur Tagesgruppe gehört, für die geschätzte Sonnenzeit in der Tabelle. */
+  function nextDateFor(mode, group) {
+    const todayIdx = (new Date().getDay() + 6) % 7;
+    for (let k = 0; k < 7; k++) {
+      const i = (todayIdx + k) % 7;
+      if (groupFor(mode, i) === group) { const d = weekDate(i); if (i < todayIdx) d.setDate(d.getDate() + 7); return d; }
+    }
+    return weekDate(todayIdx);
+  }
+  /** Datum des Wochentags i (0 = Mo) in dieser Woche. */
+  function weekDate(i) {
+    const d = new Date(); d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + i);
+    return d;
+  }
+  const fromMin = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m % 60)).padStart(2, "0")}`;
+
+  /** Geschätzte Zeit einer Zelle (Uhrzeit, Sonne oder Helligkeitsfenster). */
+  function cellPlan(profile, cell, kind, hass, date) {
+    const trig = cell[`${kind}_trigger`] || profile[`${kind}_trigger`] || "time";
+    if (trig === "time") return { trig, at: cell[kind] };
+    const e = toMin(profile[`${kind}_earliest`] || (kind === "open" ? "06:00" : "16:00"));
+    const l = Math.max(e, toMin(profile[`${kind}_latest`] || (kind === "open" ? "09:30" : "22:00")));
+    if (trig === "lux") return { trig, at: fromMin(kind === "open" ? e : l), window: [fromMin(e), fromMin(l)] };
+    const sun = sunTime(hass, kind === "open", date);
+    const cand = sun === null ? l : sun + Number(profile[`${kind}_offset`] || 0);
+    return { trig, at: fromMin(Math.min(Math.max(cand, e), l)) };
+  }
+
+  /** Woche (Mo–So) aus einem, auch ungespeicherten, Profil berechnen. */
+  function weekFromProfile(profile, hass) {
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      const cell = profile.times[groupFor(profile.mode, i)] || { open: "07:00", close: "20:00" };
+      const o = cellPlan(profile, cell, "open", hass, weekDate(i));
+      const c = cellPlan(profile, cell, "close", hass, weekDate(i));
+      const d = { open: o.at, close: c.at, open_sun: o.trig === "sun", close_sun: c.trig === "sun" };
+      if (o.window) d.open_window = o.window;
+      if (c.window) d.close_window = c.window;
+      out.push(d);
+    }
+    return out;
+  }
+  function groupFor(mode, wd) {
+    if (mode === "weekdays_weekend") return wd < 5 ? "wd" : "we";
+    if (mode === "weekdays_sat_sun") return wd < 5 ? "wd" : wd === 5 ? "sa" : "su";
+    if (mode === "mon_sat_sun") return wd < 6 ? "ms" : "su";
+    if (mode === "daily") return "all";
+    return `d${wd}`;
+  }
+
+  // ================================================================== Karte: eine Jalousie
+  class CoverControlScheduleCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._built = false;
+      this._dragging = false;
+      this._panelOpen = false;
+      this._draft = null;
+      this._draftName = null;
+      this._dirty = false;
+      this._form = null; // "new" | "rename" | "period"
+      this._panelSig = "";
+    }
+
+    static getStubConfig(hass) {
+      const sched = allSchedules(hass)[0];
+      const cover = sched?.attributes.cover_entity || Object.keys(hass?.states || {}).find((e) => e.startsWith("cover.")) || "cover.example";
+      return { entity: cover };
+    }
+
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: "entity", required: true, selector: { entity: { domain: "cover" } } },
+          { name: "name", selector: { text: {} } },
+          { name: "icon", selector: { icon: {} } },
+          STYLE_FIELD,
+          {
+            type: "grid", name: "", schema: [
+              { name: "show_presets", selector: { boolean: {} } },
+              { name: "hide_slider", selector: { boolean: {} } },
+              { name: "show_week", selector: { boolean: {} } },
+              { name: "show_next", selector: { boolean: {} } },
+              { name: "invert", selector: { boolean: {} } },
+            ],
+          },
+        ],
+        computeLabel: (s) => ({
+          entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design",
+          hide_slider: "Positionslinie ausblenden", show_presets: "Positions-Taster anzeigen",
+          show_week: "Wochenübersicht im Zeitplan", show_next: "Nächste Fahrt im Untertitel", invert: "Öffnet/Schließt vertauscht (ohne Zeitplan)",
+        }[s.name]),
+      };
+    }
+
+    setConfig(config) {
+      if (!config?.entity) throw new Error("entity fehlt / missing");
+      const old = this._config;
+      this._config = { hide_slider: false, show_presets: true, show_week: true, show_next: true, ...config };
+      if (old && old.entity !== this._config.entity) { this._draft = null; this._panelSig = ""; }
+      if (this._built) { this._rebuildChips(); this._update(true); }
+    }
+
+    set hass(hass) {
+      const first = !this._hass;
+      this._hass = hass;
+      if (!this._built) this._build();
+      const cover = hass.states[this._config.entity];
+      const sched = findSchedule(hass, this._config.entity);
+      const hub = sched ? null : findHub(hass);
+      if (!first && cover === this._cover && sched === this._sched && hub === this._hubSt) return;
+      const presetsChanged = JSON.stringify(sched?.attributes.presets || hub?.attributes.presets || []) !== this._presetKey;
+      this._cover = cover;
+      this._sched = sched;
+      this._hubSt = hub;
+      if (presetsChanged) this._rebuildChips();
+      this._update(false);
+    }
+
+    getCardSize() { return this._config?.hide_slider ? 2 : 3; }
+    getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+    // ------------------------------------------------------------ Aufbau (einmal)
+    _build() {
+      this._built = true;
+      this.shadowRoot.innerHTML = `
+        <style>${PRISM_CSS}</style>
+        <div class="card">
+          <div class="header">
+            <div class="icon-box" data-act="more"><ha-icon icon="mdi:window-shutter"></ha-icon></div>
+            <div class="info" data-act="more">
+              <div class="title"></div>
+              <div class="subtitle"></div>
+            </div>
+            <div class="hdr-right">
+              <div class="mini-btn auto-badge hidden" data-act="panel"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>
+              <div class="mini-btn panel-toggle hidden" data-act="panel"><ha-icon icon="mdi:chevron-down"></ha-icon></div>
+            </div>
+          </div>
+          <div class="slider-track"><div class="slider-fill"></div></div>
+          <div class="controls">
+            <div class="btn" data-act="up"><ha-icon icon="mdi:arrow-up"></ha-icon></div>
+            <div class="btn" data-act="stop"><ha-icon icon="mdi:pause"></ha-icon></div>
+            <div class="btn" data-act="down"><ha-icon icon="mdi:arrow-down"></ha-icon></div>
+          </div>
+          <div class="bar"><div class="chip-row"></div></div>
+          <div class="panel"></div>
+        </div>`;
+      const root = this.shadowRoot;
+      this._els = {
+        card: root.querySelector(".card"), icon: root.querySelector(".icon-box ha-icon"),
+        title: root.querySelector(".title"), sub: root.querySelector(".subtitle"),
+        badge: root.querySelector(".auto-badge"), panelToggle: root.querySelector(".panel-toggle"),
+        track: root.querySelector(".slider-track"), fill: root.querySelector(".slider-fill"),
+        up: root.querySelector('[data-act="up"]'), down: root.querySelector('[data-act="down"]'),
+        bar: root.querySelector(".bar"), chips: root.querySelector(".chip-row"), panel: root.querySelector(".panel"),
+      };
+      root.addEventListener("click", (e) => this._onClick(e));
+      root.addEventListener("change", (e) => this._onChange(e));
+      root.addEventListener("input", (e) => this._onInput(e));
+      root.addEventListener("contextmenu", (e) => {
+        if (e.composedPath().some((n) => n.dataset?.act === "more")) { e.preventDefault(); this._moreInfo(); }
+      });
+      // Positionslinie ziehen
+      const tr = this._els.track;
+      tr.addEventListener("pointerdown", (e) => {
+        this._dragging = true;
+        tr.setPointerCapture(e.pointerId);
+        this._els.fill.style.transition = "none";
+        this._drag(e);
+      });
+      tr.addEventListener("pointermove", (e) => this._dragging && this._drag(e));
+      const end = () => {
+        if (!this._dragging) return;
+        this._dragging = false;
+        this._els.fill.style.transition = "";
+        const pct = Math.round(parseFloat(this._els.fill.style.width) || 0);
+        this._setPosition(pct);
+        clearTimeout(this._resync);
+        this._resync = setTimeout(() => this._update(false), 4000);
+      };
+      tr.addEventListener("pointerup", end);
+      tr.addEventListener("pointercancel", end);
+      this._rebuildChips();
+    }
+
+    _drag(e) {
+      const r = this._els.track.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      this._els.fill.style.width = `${p * 100}%`;
+      this._els.sub.textContent = `${Math.round(p * 100)}${txt(this._hass).open_pct}`;
+    }
+
+    _presets() {
+      return this._sched?.attributes.presets || this._hubSt?.attributes.presets || [];
+    }
+
+    /** Positions-Taster: nur neu aufbauen, wenn sich die Taster selbst ändern. */
+    _rebuildChips() {
+      if (!this._els) return;
+      const presets = this._config?.show_presets === false ? [] : this._presets();
+      this._presetKey = JSON.stringify(this._presets());
+      this._els.chips.innerHTML = presets.map((p, i) => `
+        <div class="chip preset" data-act="preset" data-i="${i}" data-pos="${p.position}">
+          ${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}
+          <span>${esc(p.name || `${p.position} %`)}</span>
+        </div>`).join("");
+      this._chipEls = [...this._els.chips.querySelectorAll(".chip.preset")];
+      this._update(true);
+    }
+
+    // ------------------------------------------------------------ Aktualisieren (ohne Neuaufbau)
+    _update(force) {
+      if (!this._els || !this._hass) return;
+      const t = txt(this._hass);
+      const cover = this._cover;
+      const a = this._sched?.attributes;
+      const pos = coverPos(cover);
+      const state = cover?.state;
+      const moving = state === "opening" || state === "closing";
+
+      this._els.title.textContent = this._config.name || cleanName(cover?.attributes.friendly_name) || this._config.entity;
+      const icon = this._config.icon || (pos > 0 ? "mdi:window-shutter-open" : "mdi:window-shutter");
+      if (this._els.icon.getAttribute("icon") !== icon) this._els.icon.setAttribute("icon", icon);
+      this._els.card.classList.toggle("is-open", pos > 0);
+      this._els.card.classList.toggle("light", isLight(this._config.card_style, this._hass));
+
+      let status;
+      if (!cover || state === "unavailable") status = t.unavailable;
+      else if (state === (this._swap() ? "closing" : "opening")) status = `${t.opening} ${pos} %`;
+      else if (state === (this._swap() ? "opening" : "closing")) status = `${t.closing} ${pos} %`;
+      else if (pos >= 100) status = t.open;
+      else if (pos <= 0) status = t.closed;
+      else status = `${pos}${t.open_pct}`;
+      if (a && a.automation && this._config.show_next && a.next_action && a.next_at) {
+        // Tag nur nennen, wenn die nächste Fahrt nicht heute ist
+        const today = new Date();
+        const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+        let when = a.next_at;
+        if (a.next_date && a.next_date !== iso) {
+          const d = new Date(`${a.next_date}T12:00:00`);
+          const diff = Math.round((d - new Date(`${iso}T12:00:00`)) / 86400000);
+          when = `${diff === 1 ? t.tomorrow : t.days_short[(d.getDay() + 6) % 7]} ${a.next_at}`;
+        }
+        status += ` · ${fmt(a.next_action === "open" ? t.opens_at : t.closes_at, { t: when })}`;
+      }
+      if (a?.pending_close) status += ` · ${t.close_waits}`;
+      if (!this._dragging) {
+        this._els.sub.textContent = status;
+        this._els.fill.style.width = `${pos}%`;
+      }
+      this._els.track.classList.toggle("hidden", !!this._config.hide_slider);
+      this._els.track.style.marginBottom = this._config.hide_slider ? "0" : "";
+      // bei getauschten Tastern leuchtet der Taster, der die Fahrt ausgelöst hat
+      this._els.up.classList.toggle("active", state === (this._swap() ? "closing" : "opening"));
+      this._els.down.classList.toggle("active", state === (this._swap() ? "opening" : "closing"));
+
+      // Positions-Taster: laut Einstellung immer oder nie
+      this._els.bar.classList.toggle("show", (this._chipEls?.length || 0) > 0);
+      // Pfeil oben rechts klappt die Zeitsteuerung auf (nur mit Zeitplan)
+      this._els.panelToggle.classList.toggle("hidden", !a);
+      this._els.panelToggle.classList.toggle("rot", this._panelOpen);
+      // Kalender-Symbol neben dem Pfeil: blau = Automatik an, grau = aus
+      this._els.badge.classList.toggle("hidden", !a);
+      this._els.badge.classList.toggle("on", !!a?.automation);
+      this._els.badge.style.opacity = a?.automation ? "1" : "0.45";
+      this._els.badge.title = a?.automation ? t.auto_on : t.auto_off;
+
+      // aktiver Positions-Taster: der nächstgelegene, wenn die Jalousie höchstens 8 % davon steht
+      // (viele Jalousien melden nicht genau die angefahrene Position zurück)
+      let best = null;
+      (this._chipEls || []).forEach((el) => {
+        const d = Math.abs(Number(el.dataset.pos) - pos);
+        if (d <= 8 && (!best || d < best.d)) best = { el, d };
+      });
+      (this._chipEls || []).forEach((el) => el.classList.toggle("active", !moving && !!cover && best?.el === el));
+
+      if (this._panelOpen) this._renderPanel(force);
+    }
+
+    // ------------------------------------------------------------ Zeitplan-Bereich
+    _panelSignature() {
+      const a = this._sched?.attributes || {};
+      return JSON.stringify([a.profiles, a.base_profile, a.active_profile, a.automation, a.contacts_open, a.pending_close,
+        a.today, a.week, this._draftName, this._form, this._dirty ? this._draft : null, lang(this._hass)]);
+    }
+
+    _ensureDraft() {
+      const a = this._sched?.attributes;
+      if (!a) return;
+      if (!this._draftName || !a.profiles[this._draftName]) { this._draftName = a.active_profile; this._dirty = false; }
+      if (!this._dirty) this._draft = clone(a.profiles[this._draftName]);
+    }
+
+    _renderPanel(force) {
+      const t = txt(this._hass);
+      const a = this._sched?.attributes;
+      const panel = this._els.panel;
+      if (!a) {
+        panel.innerHTML = `<div class="muted">${t.no_schedule}</div>`;
+        return;
+      }
+      this._ensureDraft();
+      const sig = this._panelSignature();
+      if (!force && sig === this._panelSig) return;
+      // Nicht neu zeichnen, während ein Eingabefeld den Fokus hat (Tippen würde unterbrochen)
+      const focused = this.shadowRoot.activeElement;
+      if (!force && focused && panel.contains(focused) && ["INPUT", "SELECT"].includes(focused.tagName)) return;
+      this._panelSig = sig;
+      const d = this._draft;
+      const names = Object.keys(a.profiles);
+      const isBase = this._draftName === a.base_profile;
+      const isActive = this._draftName === a.active_profile;
+      const period = a.profiles[this._draftName]?.period;
+      const hasLux = !!a.lux_sensor;
+
+      const stepper = (key, val, unit, step) => `
+        <div class="stepper" data-key="${key}" data-step="${step}">
+          <div class="s" data-act="step" data-dir="-1"><ha-icon icon="mdi:minus"></ha-icon></div>
+          <div class="v">${esc(val)}${unit}</div>
+          <div class="s" data-act="step" data-dir="1"><ha-icon icon="mdi:plus"></ha-icon></div>
+        </div>`;
+      const groups = GROUPS[d.mode] || GROUPS.weekdays_weekend;
+      const trigOf = (g, kind) => d.times[g]?.[`${kind}_trigger`] || d[`${kind}_trigger`] || "time";
+      const used = (kind, trig) => groups.some((g) => trigOf(g, kind) === trig);
+
+      // Abschnitte Öffnen/Schließen: Position immer, Sonne/Helligkeit nur, wenn ein Tag sie benutzt
+      const evBlock = (kind) => {
+        const isOpen = kind === "open";
+        const sun = used(kind, "sun"), lux = used(kind, "lux");
+        let extra = "";
+        if (sun) {
+          extra += `<div class="row"><span class="lab">${t.offset}</span>${stepper(`${kind}_offset`, (d[`${kind}_offset`] > 0 ? "+" : "") + d[`${kind}_offset`], " min", 5)}
+            <span class="muted">${isOpen ? t.trig_open_sun : t.trig_close_sun}</span></div>`;
+        }
+        if (lux) {
+          extra += `<div class="row"><span class="lab">${t.threshold}</span>${stepper(`${kind}_lux`, d[`${kind}_lux`], " lx", d[`${kind}_lux`] >= 1000 ? 100 : 10)}</div>`;
+        }
+        if (sun || lux) {
+          extra += `<div class="row"><span class="lab">${t.earliest}</span><input type="time" data-key="${kind}_earliest" value="${esc(d[`${kind}_earliest`])}"></div>
+            <div class="row"><span class="lab">${t.latest}</span><input type="time" data-key="${kind}_latest" value="${esc(d[`${kind}_latest`])}"></div>`;
+        }
+        if (lux) extra += `<div class="muted">${fmt(t.lux_hint, { d: a.lux_delay ?? 5 })}</div>`;
+        const today = isOpen ? a.today.open : a.today.close;
+        return `
+          <div class="sect">
+            <div class="sect-title"><ha-icon icon="${isOpen ? "mdi:weather-sunset-up" : "mdi:weather-sunset-down"}"></ha-icon>${isOpen ? t.open_ev : t.close_ev}
+              <span class="sub">${t.today}: ${esc(today.window?.join("–") || today.at)}</span></div>
+            <div class="row"><span class="lab">${t.position}</span>${stepper(`${kind}_position`, d[`${kind}_position`], " %", 5)}</div>
+            ${extra}
+          </div>`;
+      };
+
+      // Zelle: Auslöser-Symbol und Uhrzeit bzw. geschätzte Sonnenzeit/Helligkeitsfenster
+      const trigIcon = { time: "mdi:clock-outline", sun: "mdi:white-balance-sunny", lux: "mdi:brightness-5" };
+      const cell = (g, kind) => {
+        const trig = trigOf(g, kind);
+        const plan = cellPlan(d, d.times[g], kind, this._hass, nextDateFor(d.mode, g));
+        const body = trig === "time"
+          ? `<input type="time" data-time="${g}" data-which="${kind}" value="${esc(d.times[g][kind])}">`
+          : trig === "sun"
+            ? `<div class="est">~${esc(plan.at)}</div>`
+            : `<div class="est">${esc(plan.window.join("–"))}</div>`;
+        return `<div class="cell"><div class="trig ${trig}" data-act="cell-trig" data-g="${g}" data-which="${kind}" title="${t["trig_" + trig]}">
+          <ha-icon icon="${trigIcon[trig]}"></ha-icon></div>${body}</div>`;
+      };
+      const openHead = t.col_open_time;
+      const closeHead = t.col_close_time;
+      const timesRows = groups.map((g) => `
+        <div class="g"><ha-icon icon="${GROUP_ICONS[g]}"></ha-icon>${t.groups[g]}</div>
+        ${cell(g, "open")}
+        ${cell(g, "close")}`).join("") + `<div></div><div class="muted" style="grid-column: span 2; text-align:center">${t.cell_hint}</div>`;
+
+      let contactsLine = "";
+      if (a.contacts?.length) {
+        const open = (a.contacts_open || []).map((c) => cleanName(this._hass.states[c]?.attributes.friendly_name || c));
+        contactsLine = open.length
+          ? `<div class="muted warn">${fmt(t.contacts_open, { c: esc(open.join(", ")) })}${a.pending_close ? ` · ${t.close_waits}` : ""}${a.vent_position ? ` · ${fmt(t.vent, { p: a.vent_position })}` : ""}</div>`
+          : "";
+      }
+
+      let form = "";
+      if (this._form === "new" || this._form === "rename") {
+        form = `<div class="inline-form">
+          <input type="text" data-form="name" placeholder="${t.name}" value="${this._form === "rename" ? esc(this._draftName) : ""}">
+          <div class="btn primary" data-act="form-ok" style="padding:0 14px">${t.ok}</div>
+          <div class="btn" data-act="form-cancel" style="padding:0 14px">${t.cancel}</div></div>`;
+      } else if (this._form === "period") {
+        form = `<div class="inline-form">
+          <input type="date" data-form="start" value="${esc(period?.start || "")}">
+          <span class="muted">–</span>
+          <input type="date" data-form="end" value="${esc(period?.end || "")}">
+          <div class="btn primary" data-act="form-ok" style="padding:0 14px">${t.ok}</div>
+          ${period ? `<div class="btn" data-act="period-remove" style="padding:0 14px">${t.remove_period}</div>` : ""}
+          <div class="btn" data-act="form-cancel" style="padding:0 14px">${t.cancel}</div></div>`;
+      }
+
+      const week = this._config.show_week
+        ? `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-week"></ha-icon>${t.week}</div>
+            ${weekHtml(weekFromProfile(d, this._hass), t)}</div>`
+        : "";
+
+      panel.innerHTML = `
+        <div class="sect">
+          <div class="sect-title"><ha-icon icon="mdi:calendar-clock"></ha-icon>${t.schedule}
+            <span class="sub">${t.active_profile}: ${esc(a.active_profile)}</span></div>
+          <div class="auto-box ${a.automation ? "on" : ""}" data-act="auto">
+            <div class="ab-icon"><ha-icon icon="${a.automation ? "mdi:calendar-clock" : "mdi:calendar-remove-outline"}"></ha-icon></div>
+            <div class="ab-text"><div class="ab-title">${t.automation}</div>
+              <div class="muted">${a.automation ? t.auto_on_hint : t.auto_off_hint}</div></div>
+            <div class="toggle ${a.automation ? "on" : ""}"></div>
+          </div>
+          ${contactsLine}
+          <div class="lab-line">${t.profile}</div>
+          <div class="row">
+            <select data-act="profile">${names.map((n) => `<option value="${esc(n)}" ${n === this._draftName ? "selected" : ""}>${esc(n)}${a.profiles[n].period ? ` (${a.profiles[n].period.start.slice(8, 10)}.${a.profiles[n].period.start.slice(5, 7)}.–${a.profiles[n].period.end.slice(8, 10)}.${a.profiles[n].period.end.slice(5, 7)}.)` : ""}</option>`).join("")}</select>
+            ${isBase ? `<span class="pill">${t.base_hint}</span>` : period ? "" : `<div class="btn" data-act="activate" style="padding:0 12px;height:36px">${t.activate}</div>`}
+            ${isActive && !isBase ? `<span class="pill">${t.active}</span>` : ""}
+          </div>
+          <div class="icon-row">
+            <div class="mini-btn" data-act="form-new" title="${t.new_profile}"><ha-icon icon="mdi:plus"></ha-icon></div>
+            <div class="mini-btn" data-act="form-rename" title="${t.rename}"><ha-icon icon="mdi:pencil"></ha-icon></div>
+            ${isBase ? "" : `<div class="mini-btn" data-act="form-period" title="${t.period}"><ha-icon icon="mdi:calendar-range"></ha-icon></div>`}
+            ${isBase || names.length < 2 ? "" : `<div class="mini-btn" data-act="delete" title="${t.delete}"><ha-icon icon="mdi:delete-outline"></ha-icon></div>`}
+          </div>
+          ${form}
+          <div class="row"><span class="lab">${t.mode}</span>
+            <select data-key="mode">${Object.entries(t.modes).map(([k, v]) => `<option value="${k}" ${k === d.mode ? "selected" : ""}>${v}</option>`).join("")}</select>
+          </div>
+        </div>
+        <div class="sect">
+          <div class="times">
+            <div></div><div class="h">${openHead}</div><div class="h">${closeHead}</div>
+            ${timesRows}
+          </div>
+        </div>
+        ${evBlock("open")}
+        ${evBlock("close")}
+        ${week}
+        <div class="actions">
+          <span class="muted warn unsaved ${this._dirty ? "" : "hidden"}" style="margin-right:auto;align-self:center">${t.unsaved}</span>
+          <div class="btn discard ${this._dirty ? "" : "hidden"}" data-act="discard">${t.discard}</div>
+          <div class="btn primary save" data-act="save" ${this._dirty ? "" : "disabled"}><ha-icon icon="mdi:content-save-outline"></ha-icon>${t.save}</div>
+        </div>`;
+    }
+
+    /** Änderung merken. Der Speichern-Taster wird dabei nie ersetzt (sonst ginge der Klick verloren). */
+    _markDirty(rerender) {
+      this._dirty = true;
+      if (rerender) { this._renderPanel(true); return; }
+      const p = this._els.panel;
+      p.querySelector(".unsaved")?.classList.remove("hidden");
+      p.querySelector(".discard")?.classList.remove("hidden");
+      p.querySelector(".save")?.removeAttribute("disabled");
+      this._panelSig = this._panelSignature();
+    }
+
+    // ------------------------------------------------------------ Ereignisse
+    _onClick(e) {
+      const el = e.composedPath().find((n) => n.dataset?.act);
+      if (!el) return;
+      const act = el.dataset.act;
+      const a = this._sched?.attributes;
+      const t = txt(this._hass);
+      switch (act) {
+        case "more": this._moreInfo(); break;
+        // Befehle immer normal; „Öffnet/Schließt vertauscht“ ändert nur die Anzeige
+        case "up": this._hass.callService("cover", "open_cover", { entity_id: this._config.entity }); break;
+        case "down": this._hass.callService("cover", "close_cover", { entity_id: this._config.entity }); break;
+        case "stop": this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity }); break;
+        case "preset": this._setPosition(Number(el.dataset.pos)); break;
+        case "panel":
+          this._panelOpen = !this._panelOpen;
+          this._els.panel.classList.toggle("show", this._panelOpen);
+          if (this._panelOpen) this._renderPanel(true);
+          this._els.panelToggle.classList.toggle("rot", this._panelOpen);
+          break;
+        case "auto":
+          e.stopPropagation();
+          if (a) this._svc("set_automation", { enabled: !a.automation });
+          break;
+        case "step": {
+          const box = el.closest(".stepper");
+          const key = box.dataset.key;
+          const step = Number(box.dataset.step);
+          const lim = key.endsWith("position") ? [0, 100] : key.endsWith("offset") ? [-180, 180] : [0, 100000];
+          this._draft[key] = Math.max(lim[0], Math.min(lim[1], Number(this._draft[key] || 0) + Number(el.dataset.dir) * step));
+          this._markDirty(true);
+          break;
+        }
+        case "cell-trig": {
+          // Uhrzeit → Sonne → Helligkeit (nur mit Helligkeitssensor) → Uhrzeit
+          const c = this._draft.times[el.dataset.g];
+          const key = `${el.dataset.which}_trigger`;
+          const order = a?.lux_sensor ? ["time", "sun", "lux"] : ["time", "sun"];
+          const cur = c[key] || this._draft[key] || "time";
+          c[key] = order[(order.indexOf(cur) + 1) % order.length];
+          this._markDirty(true);
+          break;
+        }
+        case "save": {
+          // Wert eines noch fokussierten Eingabefelds übernehmen
+          const f = this.shadowRoot.activeElement;
+          if (f && f.tagName === "INPUT") this._onInput({ composedPath: () => [f] });
+          if (!this._dirty) break;
+          el.setAttribute("disabled", "");
+          this._svc("save_profile", { profile: this._draftName, data: this._draft })
+            .then(() => {
+              this._dirty = false;
+              this._renderPanel(true);
+              this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: `${this._draftName}: ${t.saved}` }, bubbles: true, composed: true }));
+            })
+            .catch(() => el.removeAttribute("disabled"));
+          break;
+        }
+        case "discard": this._dirty = false; this._draft = null; this._renderPanel(true); break;
+        case "activate": this._svc("set_profile", { profile: this._draftName }); break;
+        case "form-new": this._form = "new"; this._renderPanel(true); this._focusForm(); break;
+        case "form-rename": this._form = "rename"; this._renderPanel(true); this._focusForm(); break;
+        case "form-period": this._form = "period"; this._renderPanel(true); break;
+        case "form-cancel": this._form = null; this._renderPanel(true); break;
+        case "period-remove":
+          this._svc("set_period", { profile: this._draftName }); this._form = null; break;
+        case "form-ok": this._submitForm(); break;
+        case "delete":
+          if (confirm(fmt(t.del_confirm, { p: this._draftName }))) {
+            const name = this._draftName;
+            this._draftName = a.base_profile; this._dirty = false;
+            this._svc("delete_profile", { name });
+          }
+          break;
+        default: break;
+      }
+    }
+
+    _focusForm() { setTimeout(() => this._els.panel.querySelector("[data-form]")?.focus(), 30); }
+
+    _submitForm() {
+      const q = (k) => this._els.panel.querySelector(`[data-form="${k}"]`)?.value?.trim();
+      if (this._form === "new") {
+        const name = q("name");
+        if (name) { this._svc("create_profile", { name, copy_from: this._draftName }); this._draftName = name; this._dirty = false; }
+      } else if (this._form === "rename") {
+        const name = q("name");
+        if (name && name !== this._draftName) { const old = this._draftName; this._draftName = name; this._svc("rename_profile", { name: old, new_name: name }); }
+      } else if (this._form === "period") {
+        const start = q("start"), end = q("end");
+        if (start && end) this._svc("set_period", { profile: this._draftName, start, end });
+      }
+      this._form = null;
+      this._renderPanel(true);
+    }
+
+    /** Uhrzeiten schon beim Tippen übernehmen (nicht erst beim Verlassen des Feldes). */
+    _onInput(e) {
+      const el = e.composedPath()[0];
+      if (!el?.dataset || el.tagName !== "INPUT" || !this._draft || !el.value) return;
+      if (el.dataset.time) {
+        if (this._draft.times[el.dataset.time][el.dataset.which] === el.value) return;
+        this._draft.times[el.dataset.time][el.dataset.which] = el.value;
+      } else if (el.dataset.key) {
+        if (this._draft[el.dataset.key] === el.value) return;
+        this._draft[el.dataset.key] = el.value;
+      } else return;
+      this._markDirty(false);
+    }
+
+    _onChange(e) {
+      const el = e.composedPath()[0];
+      if (!el?.dataset) return;
+      if (el.tagName === "INPUT" && (el.dataset.time || el.dataset.key)) { this._onInput(e); return; }
+      if (el.dataset.act === "profile") {
+        this._draftName = el.value; this._dirty = false; this._draft = null; this._form = null;
+        this._renderPanel(true);
+        return;
+      }
+      if (el.dataset.time) {
+        this._draft.times[el.dataset.time][el.dataset.which] = el.value;
+        this._markDirty(false);
+        return;
+      }
+      const key = el.dataset.key;
+      if (!key || !this._draft) return;
+      this._draft[key] = el.value;
+      this._markDirty(key === "mode");
+    }
+
+    async _svc(service, data) {
+      try {
+        await this._hass.callService(DOMAIN, service, { entity_id: this._config.entity, ...data });
+      } catch (err) {
+        this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: err?.message || String(err) }, bubbles: true, composed: true }));
+        throw err;
+      }
+    }
+
+    _swap() { return !!(this._sched?.attributes.invert ?? this._config.invert); }
+
+    _setPosition(pos) {
+      const cover = this._cover;
+      const features = Number(cover?.attributes.supported_features || 0);
+      if (features & 4) this._hass.callService("cover", "set_cover_position", { entity_id: this._config.entity, position: pos });
+      else this._hass.callService("cover", pos >= 50 ? "open_cover" : "close_cover", { entity_id: this._config.entity });
+    }
+
+    _moreInfo() {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._config.entity } }));
+    }
+  }
+
+  // ================================================================== Karte: Zentrale
+  class CoverControlScheduleHubCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._selected = null;
+      this._collapsed = true;
+      this._menu = null;      // Profil mit offenem Menü (lange gedrückt)
+      this._menuForm = null;  // "period" | "rename"
+      this._result = "";
+      this._planOf = "";
+      this._copyTo = "__active__";
+      this._slotGroups = null;
+      this._sig = "";
+    }
+
+    static getStubConfig() { return {}; }
+
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: "title", selector: { text: {} } },
+          STYLE_FIELD,
+          { name: "entities", selector: { entity: { domain: "cover", multiple: true } } },
+          {
+            type: "grid", name: "", schema: [
+              { name: "preselect", selector: { select: { mode: "dropdown", options: [{ value: "all", label: "Alle / all" }, { value: "none", label: "Keine / none" }] } } },
+              { name: "start_collapsed", selector: { boolean: {} } },
+              { name: "show_controls", selector: { boolean: {} } },
+              { name: "show_profiles", selector: { boolean: {} } },
+              { name: "show_mode", selector: { boolean: {} } },
+              { name: "show_week", selector: { boolean: {} } },
+              { name: "show_times", selector: { boolean: {} } },
+            ],
+          },
+        ],
+        computeLabel: (s) => ({
+          title: "Titel", card_style: "Design", entities: "Jalousien (leer = alle mit Zeitplan)", preselect: "Vorauswahl",
+          start_collapsed: "Beim Öffnen eingeklappt", show_controls: "Fahren und Positions-Taster",
+          show_profiles: "Profile", show_mode: "Zeitplan-Modus", show_week: "Wochenplan kopieren", show_times: "Zeiten für alle setzen",
+        }[s.name]),
+      };
+    }
+
+    setConfig(config) {
+      this._config = { preselect: "all", start_collapsed: true, show_controls: true, show_profiles: true, show_mode: true, show_week: true, show_times: true, ...config };
+      this._collapsed = this._config.start_collapsed !== false;
+      if (this._hass) this._render(true);
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      const scheds = this._schedules();
+      const key = JSON.stringify(scheds.map((s) => [s.attributes, hass.states[s.attributes.cover_entity]?.attributes.current_position, hass.states[s.attributes.cover_entity]?.state]))
+        + JSON.stringify(findHub(hass)?.attributes || {});
+      if (key === this._dataKey) return;
+      this._dataKey = key;
+      this._render(false);
+    }
+
+    getCardSize() { return this._collapsed ? 1 : 8; }
+
+    _schedules() {
+      let list = allSchedules(this._hass);
+      if (this._config?.entities?.length) {
+        list = this._config.entities.map((e) => list.find((s) => s.attributes.cover_entity === e)).filter(Boolean);
+      } else {
+        list.sort((a, b) => this._name(a).localeCompare(this._name(b)));
+      }
+      return list;
+    }
+    _name(s) {
+      const c = s.attributes.cover_entity;
+      return cleanName(this._hass.states[c]?.attributes.friendly_name || s.attributes.schedule_name || c);
+    }
+    _sel() {
+      const all = this._schedules().map((s) => s.attributes.cover_entity);
+      if (this._selected === null) this._selected = new Set(this._config.preselect === "none" ? [] : all);
+      for (const e of [...this._selected]) if (!all.includes(e)) this._selected.delete(e);
+      return this._schedules().filter((s) => this._selected.has(s.attributes.cover_entity));
+    }
+
+    _render(force) {
+      const t = txt(this._hass);
+      if (!this._root) {
+        this.shadowRoot.innerHTML = `<style>${PRISM_CSS}
+          .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+          .cv { text-align: left; align-items: flex-start; padding: 8px 10px; min-height: 48px; }
+          .cv .n { font-size: 0.82rem; color: var(--pz-text); display: flex; gap: 6px; align-items: center; width: 100%; }
+          .cv .n span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .cv .s { font-size: 0.7rem; color: var(--pz-muted); font-weight: 500; }
+          .cv.sel { background: var(--pz-inset-bg); box-shadow: var(--pz-inset), 0 0 0 1.5px color-mix(in srgb, var(--pz-green) 60%, transparent); }
+          .cv.sel .n ha-icon.ck { color: var(--pz-green); }
+          .prof { justify-content: space-between; flex-direction: row; padding: 8px 12px; min-height: 40px; font-size: 0.85rem; }
+          .prof .c { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+          .prof.all { color: #fff; background: linear-gradient(135deg, rgba(56, 189, 248, 0.42), rgba(14, 165, 233, 0.22)); box-shadow: 0 0 14px rgba(56, 189, 248, 0.3); }
+          .card.light .prof.all { color: #0c4a6e; }
+          .prof.some { box-shadow: var(--pz-raised), inset 4px 0 0 var(--pz-blue-ink); }
+          .list { display: grid; gap: 8px; }
+          .result { margin-top: 10px; color: var(--pz-blue-ink); font-size: 0.78rem; }
+          .grpchips { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; flex: 1; }
+          .icon-box.auto-on { color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset); border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent); }
+          .icon-box.auto-on ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
+        </style><div class="card"></div>`;
+        this._root = this.shadowRoot.querySelector(".card");
+        this._root.addEventListener("click", (e) => this._onClick(e));
+        this._root.addEventListener("change", (e) => this._onChange(e));
+        this._root.addEventListener("pointerdown", (e) => this._onDown(e));
+        this._root.addEventListener("pointerup", () => clearTimeout(this._lp));
+        this._root.addEventListener("pointerleave", () => clearTimeout(this._lp));
+        this._root.addEventListener("contextmenu", (e) => { if (e.composedPath().some((n) => n.dataset?.prof)) e.preventDefault(); });
+      }
+      this._root.classList.toggle("light", isLight(this._config.card_style, this._hass));
+      const focused = this.shadowRoot.activeElement;
+      if (!force && focused && ["INPUT", "SELECT"].includes(focused.tagName)) return;
+
+      const scheds = this._schedules();
+      const sel = this._sel();
+      const hub = findHub(this._hass);
+      const presets = hub?.attributes.presets || [];
+      const title = this._config.title || t.hub_title;
+      const header = `
+        <div class="header" data-act="collapse" style="cursor:pointer;margin-bottom:${this._collapsed ? 0 : 16}px">
+          <div class="icon-box ${scheds.some((s) => s.attributes.automation) ? "auto-on" : ""}" title="${scheds.some((s) => s.attributes.automation) ? t.auto_on : t.auto_off}"><ha-icon icon="mdi:window-shutter-cog"></ha-icon></div>
+          <div class="info"><div class="title">${esc(title)}</div>
+            <div class="subtitle">${fmt(t.selected, { n: sel.length, m: scheds.length })}</div></div>
+          <div class="hdr-right"><div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div></div>
+        </div>`;
+      if (this._collapsed) { this._root.innerHTML = header; return; }
+
+      const coverChips = scheds.map((s) => {
+        const a = s.attributes;
+        const c = this._hass.states[a.cover_entity];
+        const on = this._selected.has(a.cover_entity);
+        return `<div class="chip cv ${on ? "sel" : ""}" data-act="toggle-cover" data-cover="${esc(a.cover_entity)}">
+          <div class="n"><ha-icon class="ck" icon="${on ? "mdi:checkbox-marked-circle" : "mdi:checkbox-blank-circle-outline"}"></ha-icon><span>${esc(this._name(s))}</span>
+            ${a.automation ? `<ha-icon icon="mdi:calendar-clock" style="color:var(--pz-blue-ink);--mdc-icon-size:14px"></ha-icon>` : ""}</div>
+          <div class="s">${esc(a.active_profile)} · ${coverPos(c)} %</div></div>`;
+      }).join("");
+
+      let body = `
+        <div class="row" style="margin-top:0"><span class="lab" style="font-weight:600;color:var(--pz-text)">${t.covers}</span><span class="grow"></span>
+          <div class="btn" data-act="sel-all" style="padding:0 12px;height:32px">${t.all}</div>
+          <div class="btn" data-act="sel-none" style="padding:0 12px;height:32px">${t.none}</div></div>
+        <div class="covers">${coverChips}</div>`;
+
+      if (!sel.length) {
+        body += `<div class="muted" style="margin-top:12px">${t.nothing_selected}</div>`;
+      } else {
+        const autoOn = sel.filter((s) => s.attributes.automation).length;
+        body += `<div class="sect">
+          <div class="sect-title"><ha-icon icon="mdi:calendar-clock"></ha-icon>${t.automation}<span class="sub">${fmt(t.auto_count, { n: autoOn, m: sel.length })}</span></div>
+          <div class="controls" style="grid-template-columns:1fr 1fr">
+            <div class="btn ${autoOn === sel.length ? "active" : ""}" data-act="auto" data-on="1">${t.on}</div>
+            <div class="btn ${autoOn === 0 ? "active" : ""}" data-act="auto" data-on="0">${t.off}</div></div></div>`;
+
+        if (this._config.show_controls) {
+          body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:arrow-up-down"></ha-icon>${t.move}</div>
+            <div class="controls">
+              <div class="btn" data-act="cover" data-svc="open_cover"><ha-icon icon="mdi:arrow-up"></ha-icon></div>
+              <div class="btn" data-act="cover" data-svc="stop_cover"><ha-icon icon="mdi:pause"></ha-icon></div>
+              <div class="btn" data-act="cover" data-svc="close_cover"><ha-icon icon="mdi:arrow-down"></ha-icon></div></div>
+            ${presets.length ? `<div class="chip-row" style="margin-top:10px">${presets.map((p) => `
+              <div class="chip" data-act="preset" data-pos="${p.position}">${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}<span>${esc(p.name || `${p.position} %`)}</span></div>`).join("")}</div>` : ""}
+            </div>`;
+        }
+
+        if (this._config.show_profiles) {
+          const counts = new Map();
+          sel.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => counts.set(n, (counts.get(n) || 0) + 1)));
+          const rows = [...counts.entries()].map(([n, cnt]) => {
+            const activeIn = sel.filter((s) => s.attributes.active_profile === n).length;
+            const per = sel.map((s) => s.attributes.profiles[n]?.period).find(Boolean);
+            const cls = activeIn === sel.length ? "all" : activeIn ? "some" : "";
+            let row = `<div class="chip prof ${cls}" data-prof="${esc(n)}" data-act="prof">
+              <span><ha-icon icon="${per ? "mdi:calendar-range" : "mdi:calendar-star"}" style="--mdc-icon-size:16px;vertical-align:-3px"></ha-icon>
+              ${esc(n)}${per ? ` <span class="muted">${per.start.slice(8, 10)}.${per.start.slice(5, 7)}. – ${per.end.slice(8, 10)}.${per.end.slice(5, 7)}.</span>` : ""}</span>
+              <span class="c">${cnt}/${sel.length}</span></div>`;
+            if (this._menu === n) {
+              if (this._menuForm === "period") {
+                row += `<div class="inline-form"><input type="date" data-form="start" value="${esc(per?.start || "")}"><span class="muted">–</span>
+                  <input type="date" data-form="end" value="${esc(per?.end || "")}">
+                  <div class="btn primary" data-act="m-period-ok" style="padding:0 12px">${t.ok}</div>
+                  ${per ? `<div class="btn" data-act="m-period-remove" style="padding:0 12px">${t.remove_period}</div>` : ""}
+                  <div class="btn" data-act="m-close" style="padding:0 12px">${t.cancel}</div></div>`;
+              } else if (this._menuForm === "rename") {
+                row += `<div class="inline-form"><input type="text" data-form="name" value="${esc(n)}">
+                  <div class="btn primary" data-act="m-rename-ok" style="padding:0 12px">${t.ok}</div>
+                  <div class="btn" data-act="m-close" style="padding:0 12px">${t.cancel}</div></div>`;
+              } else {
+                row += `<div class="inline-form">
+                  <div class="btn" data-act="m-period" style="padding:0 12px"><ha-icon icon="mdi:calendar-range"></ha-icon>${t.period}</div>
+                  <div class="btn" data-act="m-rename" style="padding:0 12px"><ha-icon icon="mdi:pencil"></ha-icon>${t.rename}</div>
+                  <div class="btn" data-act="m-delete" style="padding:0 12px"><ha-icon icon="mdi:delete-outline"></ha-icon>${t.delete}</div>
+                  <div class="btn" data-act="m-close" style="padding:0 12px">${t.cancel}</div></div>`;
+              }
+            }
+            return row;
+          }).join("");
+          body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-star"></ha-icon>${t.profiles}</div>
+            <div class="list">${rows}
+              ${this._menu === "__new__"
+                ? `<div class="inline-form"><input type="text" data-form="name" placeholder="${t.name}">
+                    <div class="btn primary" data-act="m-new-ok" style="padding:0 12px">${t.ok}</div>
+                    <div class="btn" data-act="m-close" style="padding:0 12px">${t.cancel}</div></div>`
+                : `<div class="chip prof" data-act="m-new" style="border-style:dashed;justify-content:flex-start;gap:8px"><ha-icon icon="mdi:plus"></ha-icon>${t.new_in_selected}</div>`}
+            </div><div class="muted" style="margin-top:6px">${t.tap_hint}</div></div>`;
+        }
+
+        if (this._config.show_mode) {
+          const firstMode = sel[0].attributes.profiles[sel[0].attributes.active_profile]?.mode;
+          body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-sync"></ha-icon>${t.mode}</div>
+            <div class="row"><select data-ctl="mode">${Object.entries(t.modes).map(([k, v]) => `<option value="${k}" ${k === (this._modeSel || firstMode) ? "selected" : ""}>${v}</option>`).join("")}</select>
+            <div class="btn" data-act="mode-apply" style="padding:0 14px;height:36px">${t.apply}</div></div></div>`;
+        }
+
+        if (this._config.show_week) {
+          const opts = [];
+          scheds.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => opts.push([`${s.attributes.cover_entity}|${n}`, `${this._name(s)} · ${n}${n === s.attributes.active_profile ? ` (${t.active})` : ""}`])));
+          if (!opts.find((o) => o[0] === this._planOf)) {
+            const s0 = sel[0].attributes;
+            this._planOf = `${s0.cover_entity}|${s0.active_profile}`;
+          }
+          const [pc, pn] = this._planOf.split("|");
+          const ps = scheds.find((s) => s.attributes.cover_entity === pc);
+          const prof = ps?.attributes.profiles[pn];
+          const targets = new Set();
+          sel.forEach((s) => Object.keys(s.attributes.profiles).forEach((n) => targets.add(n)));
+          body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-week"></ha-icon>${t.week_plan}
+              <span class="sub">${prof ? t.modes[prof.mode] : ""}</span></div>
+            <div class="row"><span class="lab">${t.plan_of}</span><select data-ctl="planof">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === this._planOf ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+            ${prof ? weekHtml(weekFromProfile(prof, this._hass), t) : ""}
+            <div class="row"><span class="lab">${t.to}</span><select data-ctl="copyto">
+              <option value="__active__" ${this._copyTo === "__active__" ? "selected" : ""}>${t.active_profile}</option>
+              ${[...targets].map((n) => `<option value="${esc(n)}" ${this._copyTo === n ? "selected" : ""}>${esc(n)}</option>`).join("")}
+              <option value="__new__" ${this._copyTo === "__new__" ? "selected" : ""}>${t.new_profile_dots}</option></select></div>
+            ${this._copyTo === "__new__" ? `<div class="row"><span class="lab">${t.name}</span><input type="text" data-ctl="copyname" class="grow"></div>` : ""}
+            <div class="actions"><div class="btn primary" data-act="copy"><ha-icon icon="mdi:content-copy"></ha-icon>${t.copy}</div></div></div>`;
+        }
+
+        if (this._config.show_times) {
+          const mode = this._modeSel || sel[0].attributes.profiles[sel[0].attributes.active_profile]?.mode || "weekdays_weekend";
+          const groups = GROUPS[mode];
+          if (!this._slotGroups || !this._slotGroups.every((g) => groups.includes(g))) this._slotGroups = [groups[0]];
+          const src = sel[0].attributes.profiles[sel[0].attributes.active_profile]?.times?.[this._slotGroups[0]] || { open: "07:00", close: "20:00" };
+          body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:clock-edit-outline"></ha-icon>${t.set_slot}<span class="sub">${t.modes[mode]}</span></div>
+            <div class="grpchips">${groups.map((g) => `<div class="chip ${this._slotGroups.includes(g) ? "active" : ""}" data-act="grp" data-g="${g}"><span>${mode === "custom" ? t.days_short[Number(g.slice(1))] : t.groups[g]}</span></div>`).join("")}</div>
+            ${["open", "close"].map((k) => {
+              const anyLux = sel.some((s) => s.attributes.lux_sensor);
+              const opts = ["", "time", "sun", ...(anyLux ? ["lux"] : [])];
+              return `<div class="row"><span class="lab">${k === "open" ? t.col_open_time : t.col_close_time}</span>
+                <select data-ctl="t-${k}-trig" style="flex:0 1 140px">${opts.map((o) => `<option value="${o}">${o ? t["trig_" + o] : t.unchanged}</option>`).join("")}</select>
+                <input type="time" data-ctl="t-${k}" value="${esc(src[k])}" style="flex:1"></div>`;
+            }).join("")}
+            <div class="actions"><div class="btn primary" data-act="times-set">${t.set}</div></div></div>`;
+        }
+      }
+      if (this._result) body += `<div class="result">${esc(this._result)}</div>`;
+      this._root.innerHTML = header + body;
+    }
+
+    _ids() { return this._sel().map((s) => s.attributes.cover_entity); }
+
+    _onDown(e) {
+      const el = e.composedPath().find((n) => n.dataset?.prof);
+      if (!el) return;
+      clearTimeout(this._lp);
+      this._lpFired = false;
+      this._lp = setTimeout(() => { this._lpFired = true; this._menu = el.dataset.prof; this._menuForm = null; this._render(true); }, 550);
+    }
+
+    async _report(promiseList, label) {
+      try {
+        const res = await promiseList;
+        const skipped = (res?.skipped || []).map((e) => cleanName(this._hass.states[e]?.attributes.friendly_name || e));
+        const done = (res?.done || []).length;
+        const t = txt(this._hass);
+        this._result = `${label}: ${done}${skipped.length ? ` · ${t.result_skipped}: ${skipped.join(", ")}` : ""}`;
+      } catch (err) {
+        this._result = err?.message || String(err);
+      }
+      this._render(true);
+    }
+
+    _onClick(e) {
+      const el = e.composedPath().find((n) => n.dataset?.act);
+      if (!el) return;
+      const t = txt(this._hass);
+      const act = el.dataset.act;
+      const ids = this._ids();
+      const q = (sel) => this._root.querySelector(sel)?.value?.trim();
+      switch (act) {
+        case "collapse": this._collapsed = !this._collapsed; this._render(true); break;
+        case "toggle-cover": {
+          const c = el.dataset.cover;
+          this._selected.has(c) ? this._selected.delete(c) : this._selected.add(c);
+          this._render(true); break;
+        }
+        case "sel-all": this._selected = new Set(this._schedules().map((s) => s.attributes.cover_entity)); this._render(true); break;
+        case "sel-none": this._selected = new Set(); this._render(true); break;
+        case "auto": this._hass.callService(DOMAIN, "set_automation", { entity_id: ids, enabled: el.dataset.on === "1" }); break;
+        case "cover": this._hass.callService("cover", el.dataset.svc, { entity_id: ids }); break;
+        case "preset": {
+          const pos = Number(el.dataset.pos);
+          ids.forEach((id) => {
+            const f = Number(this._hass.states[id]?.attributes.supported_features || 0);
+            if (f & 4) this._hass.callService("cover", "set_cover_position", { entity_id: id, position: pos });
+            else this._hass.callService("cover", pos >= 50 ? "open_cover" : "close_cover", { entity_id: id });
+          });
+          break;
+        }
+        case "prof":
+          if (this._lpFired) { this._lpFired = false; break; }
+          this._report(callWithResponse(this._hass, "set_profile", { entity_id: ids, profile: el.dataset.prof }), el.dataset.prof);
+          break;
+        case "m-close": this._menu = null; this._menuForm = null; this._render(true); break;
+        case "m-period": this._menuForm = "period"; this._render(true); break;
+        case "m-rename": this._menuForm = "rename"; this._render(true); break;
+        case "m-new": this._menu = "__new__"; this._render(true); setTimeout(() => this._root.querySelector('[data-form="name"]')?.focus(), 30); break;
+        case "m-period-ok": {
+          const start = q('[data-form="start"]'), end = q('[data-form="end"]');
+          if (start && end) this._report(callWithResponse(this._hass, "set_period", { entity_id: ids, profile: this._menu, start, end }), `${this._menu} · ${t.period}`);
+          this._menu = null; this._menuForm = null; break;
+        }
+        case "m-period-remove":
+          this._report(callWithResponse(this._hass, "set_period", { entity_id: ids, profile: this._menu }), `${this._menu} · ${t.remove_period}`);
+          this._menu = null; this._menuForm = null; break;
+        case "m-rename-ok": {
+          const name = q('[data-form="name"]');
+          if (name && name !== this._menu) this._report(callWithResponse(this._hass, "rename_profile", { entity_id: ids, name: this._menu, new_name: name }), `${this._menu} → ${name}`);
+          this._menu = null; this._menuForm = null; break;
+        }
+        case "m-delete": {
+          const name = this._menu;
+          if (confirm(fmt(t.del_confirm, { p: name }))) this._report(callWithResponse(this._hass, "delete_profile", { entity_id: ids, name }), `${name} · ${t.delete}`);
+          this._menu = null; this._menuForm = null; this._render(true); break;
+        }
+        case "m-new-ok": {
+          const name = q('[data-form="name"]');
+          if (name) this._hass.callService(DOMAIN, "create_profile", { entity_id: ids, name }).then(() => { this._result = `${t.new_profile}: ${name}`; this._render(true); });
+          this._menu = null; break;
+        }
+        case "mode-apply": {
+          const mode = q('[data-ctl="mode"]');
+          this._hass.callService(DOMAIN, "set_mode", { entity_id: ids, mode }).then(() => { this._result = `${t.mode}: ${t.modes[mode]}`; this._render(true); });
+          break;
+        }
+        case "copy": {
+          const [src, srcProfile] = this._planOf.split("|");
+          let target = this._copyTo === "__active__" ? undefined : this._copyTo;
+          if (this._copyTo === "__new__") { target = q('[data-ctl="copyname"]'); if (!target) break; }
+          const data = { entity_id: ids, source: src, source_profile: srcProfile };
+          if (target) data.target_profile = target;
+          this._report(callWithResponse(this._hass, "copy_plan", data), t.copy);
+          break;
+        }
+        case "grp": {
+          const g = el.dataset.g;
+          if (this._slotGroups.includes(g)) { if (this._slotGroups.length > 1) this._slotGroups = this._slotGroups.filter((x) => x !== g); }
+          else this._slotGroups.push(g);
+          this._render(true); break;
+        }
+        case "times-set": {
+          const open = q('[data-ctl="t-open"]'), close = q('[data-ctl="t-close"]');
+          const ot = q('[data-ctl="t-open-trig"]'), ct = q('[data-ctl="t-close-trig"]');
+          const data = { entity_id: ids, groups: this._slotGroups, open, close };
+          if (ot) data.open_trigger = ot;
+          if (ct) data.close_trigger = ct;
+          const lbl = (trig, time) => (trig && trig !== "time" ? t["trig_" + trig] : time);
+          this._hass.callService(DOMAIN, "set_times", data)
+            .then(() => { this._result = `${t.set_slot}: ${lbl(ot, open)} – ${lbl(ct, close)}`; this._render(true); });
+          break;
+        }
+        default: break;
+      }
+      if (act.startsWith("m-") && !["m-close", "m-period", "m-rename", "m-new"].includes(act)) this._render(true);
+    }
+
+    _onChange(e) {
+      const el = e.composedPath()[0];
+      const ctl = el?.dataset?.ctl;
+      if (ctl === "planof") { this._planOf = el.value; this._render(true); }
+      else if (ctl === "copyto") { this._copyTo = el.value; this._render(true); }
+      else if (ctl === "mode") { this._modeSel = el.value; this._slotGroups = null; this._render(true); }
+    }
+  }
+
+  if (!customElements.get("cover-control-schedule-card")) customElements.define("cover-control-schedule-card", CoverControlScheduleCard);
+  if (!customElements.get("cover-control-schedule-hub-card")) customElements.define("cover-control-schedule-hub-card", CoverControlScheduleHubCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push(
+    { type: "cover-control-schedule-card", name: "Cover Control & Schedule", preview: true,
+      description: "Jalousie im Prism-Look mit Positions-Tastern, Automatik und Zeitplan" },
+    { type: "cover-control-schedule-hub-card", name: "Cover Control & Schedule – Zentrale", preview: false,
+      description: "Mehrere Jalousien auf einmal: Automatik, Profile, Wochenplan, Zeiten" },
+  );
+  console.info(`%c COVER-CONTROL-SCHEDULE %c ${VERSION} `, "background:#3b82f6;color:#fff;border-radius:3px 0 0 3px", "background:#1e2024;color:#93c5fd;border-radius:0 3px 3px 0");
+})();

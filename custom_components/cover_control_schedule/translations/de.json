@@ -1,0 +1,172 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Jalousie hinzufügen",
+        "description": "Wähle die Jalousie bzw. den Rollladen, der einen Zeitplan bekommen soll. Gruppen wie „alle Jalousien“ gehen auch, besser ist aber ein Zeitplan pro Jalousie.",
+        "data": {
+          "cover_entity": "Jalousie / Rollladen",
+          "name": "Name (optional)"
+        },
+        "data_description": {
+          "name": "Leer = Name der Jalousie + „Zeitplan“."
+        }
+      }
+    },
+    "error": {
+      "already_configured": "Diese Jalousie hat schon einen Zeitplan."
+    },
+    "abort": {
+      "already_configured": "Diese Jalousie hat schon einen Zeitplan."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "description": "Zeiten, Profile und Auslöser stellst du direkt in der Karte ein. Hier stehen Kontakte, Helligkeitssensor und Positions-Taster.",
+        "data": {
+          "contacts": "Fenster-/Türkontakte",
+          "contact_close_delay": "Schließen nachholen nach",
+          "vent_position": "Lüftungsposition bei offenem Kontakt",
+          "lux_sensor": "Helligkeitssensor (optional)",
+          "lux_delay": "Helligkeit muss so lange anliegen",
+          "invert": "Öffnet/Schließt vertauscht",
+          "own_presets": "Eigene Positions-Taster statt der Zentrale",
+          "presets": "Positions-Taster"
+        },
+        "data_description": {
+          "contacts": "Solange einer offen ist, fährt der Zeitplan die Jalousie nicht zu. Sobald alle zu sind, wird das Schließen nachgeholt.",
+          "contact_close_delay": "Wie lange alle Kontakte zu sein müssen, bevor das Schließen nachgeholt wird.",
+          "vent_position": "0 = gar nicht fahren. Sonst fährt die Jalousie bei offenem Kontakt nur bis hierhin (z. B. 20 %).",
+          "lux_sensor": "Damit gibt es den Auslöser „Helligkeit“ und die Lux-Schwellen in der Karte. Ist der Sensor nicht erreichbar, gilt Sonnenauf- bzw. -untergang.",
+          "lux_delay": "Schutz gegen kurze Wolken oder Scheinwerfer.",
+          "invert": "Für Jalousien, die beim Öffnen „schließt“ melden (und umgekehrt): Dann leuchtet der richtige Taster und der Text „Öffnet/Schließt“ stimmt. Befehle, Position und Zeitplan bleiben unverändert.",
+          "own_presets": "Aus = es gelten die Positions-Taster der Zentrale.",
+          "presets": "Prozent: 100 = offen, 0 = zu. Name und Icon sind optional."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automation": { "name": "Automatik" },
+      "contact_lock": { "name": "Kontakt-Sperre" },
+      "automation_all": { "name": "Automatik (alle)" }
+    },
+    "select": {
+      "profile": { "name": "Profil" }
+    },
+    "sensor": {
+      "next_action": { "name": "Nächste Fahrt" },
+      "hub": { "name": "Zeitpläne" }
+    },
+    "number": {
+      "open_lux": { "name": "Helligkeit öffnen" },
+      "close_lux": { "name": "Helligkeit schließen" }
+    }
+  },
+  "services": {
+    "set_automation": {
+      "name": "Automatik ein/aus",
+      "description": "Schaltet die Automatik der Jalousien ein oder aus.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "enabled": { "name": "Ein", "description": "An oder aus." }
+      }
+    },
+    "set_profile": {
+      "name": "Profil wählen",
+      "description": "Wählt das Grundprofil. Jalousien ohne dieses Profil werden übersprungen.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "profile": { "name": "Profil", "description": "Name des Profils." }
+      }
+    },
+    "save_profile": {
+      "name": "Profil speichern",
+      "description": "Speichert Einstellungen eines Profils (wird von der Karte benutzt).",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "profile": { "name": "Profil", "description": "Name des Profils." },
+        "data": { "name": "Daten", "description": "Werte des Profils, z. B. mode, times, open_trigger." }
+      }
+    },
+    "create_profile": {
+      "name": "Profil anlegen",
+      "description": "Legt ein Profil an (Kopie des aktiven oder eines anderen Profils).",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "name": { "name": "Name", "description": "Name des neuen Profils." },
+        "copy_from": { "name": "Kopie von", "description": "Profil, das kopiert wird (leer = aktives)." }
+      }
+    },
+    "rename_profile": {
+      "name": "Profil umbenennen",
+      "description": "Benennt ein Profil um.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "name": { "name": "Name", "description": "Bisheriger Name." },
+        "new_name": { "name": "Neuer Name", "description": "Neuer Name." }
+      }
+    },
+    "delete_profile": {
+      "name": "Profil löschen",
+      "description": "Löscht ein Profil (nicht das gewählte Grundprofil).",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "name": { "name": "Name", "description": "Name des Profils." }
+      }
+    },
+    "set_period": {
+      "name": "Zeitraum setzen",
+      "description": "Gibt einem Profil einen Zeitraum (z. B. Urlaub). Ohne Start und Ende wird der Zeitraum entfernt.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "profile": { "name": "Profil", "description": "Name des Profils." },
+        "start": { "name": "Start", "description": "Erster Tag." },
+        "end": { "name": "Ende", "description": "Letzter Tag." }
+      }
+    },
+    "set_mode": {
+      "name": "Zeitplan-Modus",
+      "description": "Setzt den Modus im aktiven (oder angegebenen) Profil.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "mode": { "name": "Modus", "description": "weekdays_weekend, weekdays_sat_sun, mon_sat_sun, daily oder custom." },
+        "profile": { "name": "Profil", "description": "Leer = aktives Profil." }
+      }
+    },
+    "set_times": {
+      "name": "Zeiten setzen",
+      "description": "Setzt Öffnen und Schließen für Tagesgruppen.",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "groups": { "name": "Tagesgruppen", "description": "wd, we, sa, ms, su, all, d0 (Mo) … d6 (So)." },
+        "open": { "name": "Öffnen", "description": "Uhrzeit HH:MM." },
+        "close": { "name": "Schließen", "description": "Uhrzeit HH:MM." },
+        "open_trigger": { "name": "Auslöser Öffnen", "description": "time (Uhrzeit), sun (Sonne) oder lux (Helligkeit)." },
+        "close_trigger": { "name": "Auslöser Schließen", "description": "time (Uhrzeit), sun (Sonne) oder lux (Helligkeit)." },
+        "profile": { "name": "Profil", "description": "Leer = aktives Profil." }
+      }
+    },
+    "copy_plan": {
+      "name": "Plan kopieren",
+      "description": "Kopiert den Plan einer Jalousie in andere.",
+      "fields": {
+        "entity_id": { "name": "Ziel-Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "source": { "name": "Quelle", "description": "Jalousie, deren Plan kopiert wird." },
+        "source_profile": { "name": "Quell-Profil", "description": "Leer = aktives Profil der Quelle." },
+        "target_profile": { "name": "Ziel-Profil", "description": "Leer = aktives Profil. Fehlt es, wird es angelegt." }
+      }
+    },
+    "run_event": {
+      "name": "Jetzt nach Plan fahren",
+      "description": "Öffnet oder schließt sofort mit den Positionen des aktiven Profils (Kontakte werden beachtet).",
+      "fields": {
+        "entity_id": { "name": "Jalousien", "description": "cover-Entitäten mit Zeitplan." },
+        "event": { "name": "Ereignis", "description": "open oder close." }
+      }
+    }
+  }
+}

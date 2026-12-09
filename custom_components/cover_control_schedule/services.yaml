@@ -1,0 +1,210 @@
+set_automation:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    enabled:
+      required: true
+      selector:
+        boolean:
+
+set_profile:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    profile:
+      required: true
+      selector:
+        text:
+
+save_profile:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    profile:
+      required: true
+      selector:
+        text:
+    data:
+      required: true
+      selector:
+        object:
+
+create_profile:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    name:
+      required: true
+      selector:
+        text:
+    copy_from:
+      selector:
+        text:
+
+rename_profile:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    name:
+      required: true
+      selector:
+        text:
+    new_name:
+      required: true
+      selector:
+        text:
+
+delete_profile:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    name:
+      required: true
+      selector:
+        text:
+
+set_period:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    profile:
+      required: true
+      selector:
+        text:
+    start:
+      selector:
+        date:
+    end:
+      selector:
+        date:
+
+set_mode:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - weekdays_weekend
+            - weekdays_sat_sun
+            - mon_sat_sun
+            - daily
+            - custom
+    profile:
+      selector:
+        text:
+
+set_times:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    groups:
+      required: true
+      selector:
+        select:
+          multiple: true
+          options:
+            - wd
+            - we
+            - sa
+            - ms
+            - su
+            - all
+            - d0
+            - d1
+            - d2
+            - d3
+            - d4
+            - d5
+            - d6
+    open:
+      selector:
+        time:
+    close:
+      selector:
+        time:
+    open_trigger:
+      selector:
+        select:
+          options: [time, sun, lux]
+    close_trigger:
+      selector:
+        select:
+          options: [time, sun, lux]
+    profile:
+      selector:
+        text:
+
+copy_plan:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    source:
+      required: true
+      selector:
+        entity:
+          domain: cover
+    source_profile:
+      selector:
+        text:
+    target_profile:
+      selector:
+        text:
+
+run_event:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    event:
+      required: true
+      selector:
+        select:
+          options:
+            - open
+            - close

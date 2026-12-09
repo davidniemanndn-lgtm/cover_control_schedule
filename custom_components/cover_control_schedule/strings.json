@@ -1,0 +1,172 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add cover",
+        "description": "Pick the blind or shutter that should get a schedule. Groups work too, but one schedule per cover is better.",
+        "data": {
+          "cover_entity": "Cover",
+          "name": "Name (optional)"
+        },
+        "data_description": {
+          "name": "Empty = name of the cover + “Schedule”."
+        }
+      }
+    },
+    "error": {
+      "already_configured": "This cover already has a schedule."
+    },
+    "abort": {
+      "already_configured": "This cover already has a schedule."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "description": "Times, profiles and triggers are set in the card. Contacts, illuminance sensor and position buttons are set here.",
+        "data": {
+          "contacts": "Window/door contacts",
+          "contact_close_delay": "Catch up closing after",
+          "vent_position": "Vent position while a contact is open",
+          "lux_sensor": "Illuminance sensor (optional)",
+          "lux_delay": "Illuminance must persist for",
+          "invert": "Opening/closing swapped",
+          "own_presets": "Own position buttons instead of the hub's",
+          "presets": "Position buttons"
+        },
+        "data_description": {
+          "contacts": "While one is open, the schedule does not close the cover. Once all are closed, closing is caught up.",
+          "contact_close_delay": "How long all contacts must be closed before closing is caught up.",
+          "vent_position": "0 = don't move. Otherwise the cover only moves down to this position (e.g. 20 %).",
+          "lux_sensor": "Enables the “Illuminance” trigger and lux thresholds in the card. If the sensor is unavailable, sunrise/sunset is used.",
+          "lux_delay": "Protects against short clouds or headlights.",
+          "invert": "For covers that report “closing” while opening (and vice versa): the right button lights up and “Opening/Closing” is correct. Commands, position and schedule stay unchanged.",
+          "own_presets": "Off = the position buttons of the hub apply.",
+          "presets": "Percent: 100 = open, 0 = closed. Name and icon are optional."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "automation": { "name": "Automation" },
+      "contact_lock": { "name": "Contact lock" },
+      "automation_all": { "name": "Automation (all)" }
+    },
+    "select": {
+      "profile": { "name": "Profile" }
+    },
+    "sensor": {
+      "next_action": { "name": "Next move" },
+      "hub": { "name": "Schedules" }
+    },
+    "number": {
+      "open_lux": { "name": "Illuminance open" },
+      "close_lux": { "name": "Illuminance close" }
+    }
+  },
+  "services": {
+    "set_automation": {
+      "name": "Automation on/off",
+      "description": "Turns the automation of the covers on or off.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "enabled": { "name": "On", "description": "On or off." }
+      }
+    },
+    "set_profile": {
+      "name": "Select profile",
+      "description": "Selects the base profile. Covers without it are skipped.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "profile": { "name": "Profile", "description": "Name of the profile." }
+      }
+    },
+    "save_profile": {
+      "name": "Save profile",
+      "description": "Saves the settings of a profile (used by the card).",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "profile": { "name": "Profile", "description": "Name of the profile." },
+        "data": { "name": "Data", "description": "Profile values, e.g. mode, times, open_trigger." }
+      }
+    },
+    "create_profile": {
+      "name": "Create profile",
+      "description": "Creates a profile (copy of the active or another profile).",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "name": { "name": "Name", "description": "Name of the new profile." },
+        "copy_from": { "name": "Copy from", "description": "Profile to copy (empty = active)." }
+      }
+    },
+    "rename_profile": {
+      "name": "Rename profile",
+      "description": "Renames a profile.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "name": { "name": "Name", "description": "Current name." },
+        "new_name": { "name": "New name", "description": "New name." }
+      }
+    },
+    "delete_profile": {
+      "name": "Delete profile",
+      "description": "Deletes a profile (not the selected base profile).",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "name": { "name": "Name", "description": "Name of the profile." }
+      }
+    },
+    "set_period": {
+      "name": "Set period",
+      "description": "Gives a profile a period (e.g. vacation). Without start and end the period is removed.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "profile": { "name": "Profile", "description": "Name of the profile." },
+        "start": { "name": "Start", "description": "First day." },
+        "end": { "name": "End", "description": "Last day." }
+      }
+    },
+    "set_mode": {
+      "name": "Schedule mode",
+      "description": "Sets the mode in the active (or given) profile.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "mode": { "name": "Mode", "description": "weekdays_weekend, weekdays_sat_sun, mon_sat_sun, daily or custom." },
+        "profile": { "name": "Profile", "description": "Empty = active profile." }
+      }
+    },
+    "set_times": {
+      "name": "Set times",
+      "description": "Sets open and close for day groups.",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "groups": { "name": "Day groups", "description": "wd, we, sa, ms, su, all, d0 (Mon) … d6 (Sun)." },
+        "open": { "name": "Open", "description": "Time HH:MM." },
+        "close": { "name": "Close", "description": "Time HH:MM." },
+        "open_trigger": { "name": "Open trigger", "description": "time, sun or lux." },
+        "close_trigger": { "name": "Close trigger", "description": "time, sun or lux." },
+        "profile": { "name": "Profile", "description": "Empty = active profile." }
+      }
+    },
+    "copy_plan": {
+      "name": "Copy plan",
+      "description": "Copies the plan of one cover to others.",
+      "fields": {
+        "entity_id": { "name": "Target covers", "description": "Cover entities with a schedule." },
+        "source": { "name": "Source", "description": "Cover whose plan is copied." },
+        "source_profile": { "name": "Source profile", "description": "Empty = active profile of the source." },
+        "target_profile": { "name": "Target profile", "description": "Empty = active profile. Created if missing." }
+      }
+    },
+    "run_event": {
+      "name": "Move now as planned",
+      "description": "Opens or closes right away with the positions of the active profile (contacts are respected).",
+      "fields": {
+        "entity_id": { "name": "Covers", "description": "Cover entities with a schedule." },
+        "event": { "name": "Event", "description": "open or close." }
+      }
+    }
+  }
+}

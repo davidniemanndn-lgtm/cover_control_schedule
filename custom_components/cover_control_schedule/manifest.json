@@ -1,0 +1,16 @@
+{
+  "domain": "cover_control_schedule",
+  "name": "Cover Control & Schedule",
+  "codeowners": [
+    "@davidniemanndn-lgtm"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/davidniemanndn-lgtm/cover_control_schedule",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/davidniemanndn-lgtm/cover_control_schedule/issues",
+  "version": "2026.12.4"
+}
