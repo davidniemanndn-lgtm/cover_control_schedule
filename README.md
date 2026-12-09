@@ -23,8 +23,9 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 
 - **Morning and evening schedule per cover:** one opening and one closing time with a target position each.
 - **Schedule modes:** *Weekdays + weekend*, *Mon–Fri + Sat + Sun*, *Mon–Sat + Sun*, *Daily* or a **custom week plan** with its own times for every day.
-- **Triggers per day and event:** fixed **time**, **sun** (sunrise/sunset ± offset, between *at the earliest* and *at the latest*) or **illuminance** (lux threshold of an optional illuminance sensor, within the same time window). Example: Sunday open at 10:00 by time and close at sunset; Saturday the other way round. If the sensor is unavailable, the sun is used.
+- **Triggers per day and event:** fixed **time**, **sun** (sunrise/sunset ± offset up to 6 h, between *at the earliest* and *at the latest*) or **illuminance** (lux threshold of an optional illuminance sensor, within the same time window). Example: Sunday open at 10:00 by time and close at sunset; Saturday the other way round. If the sensor is unavailable, the sun is used.
 - **Profiles:** e.g. *Normal*, *Vacation*, *Home office*. Switch with one tap, or give a profile a **period** (e.g. *Vacation 20.12.–27.12.*) to switch automatically.
+- **Calendars:** days off from any calendar (public holidays, school holidays) use the plan of another weekday; an event named like a profile switches to that profile.
 - **Window and door contacts:** while a contact is open, the schedule does not close the cover (optionally only down to a vent position). Closing is caught up once all contacts are closed.
 - **Manual control always wins until the next event:** the automation keeps running; turn it off per cover if needed.
 - **Position buttons** (e.g. 25 %, 50 %, 75 %, 100 %), defined once in the hub or per cover.
@@ -54,19 +55,28 @@ The cards are part of the integration and load automatically. No Lovelace resour
 
 1. **Settings → Devices & services → Add integration → Cover Control & Schedule.** Pick a cover. Repeat for every cover.
    The entry **Cover Control & Schedule – Hub** is created automatically on first start.
-2. **Configure** (per cover, optional):
+2. **Configure** (per cover, optional). The dialog is split into collapsible sections; sections that already contain settings are expanded:
 
-| Option | Description |
-|---|---|
-| **Window/door contacts** | While one is open, the schedule does not close the cover. |
-| **Catch up closing after** | How long all contacts must be closed before closing is caught up (default 30 s). |
-| **Vent position** | 0 = don't move while a contact is open. Otherwise move only down to this position. |
-| **Illuminance sensor** | Enables the *Illuminance* trigger and the lux thresholds. |
-| **Illuminance must persist for** | Minutes above/below the threshold before the cover moves (default 5). |
-| **Opening/closing swapped** | For covers that report *closing* while opening (and vice versa): the right button lights up and the status text is correct. Commands, position and schedule stay unchanged. |
-| **Own position buttons** | Use the buttons below instead of the hub's. |
+| Section | Option | Description |
+|---|---|---|
+| **Windows & doors** | Contacts | While one is open, the schedule does not close the cover. Contacts also show up as small door/window icons in the card (orange = open). |
+| | Catch up closing after | How long all contacts must be closed before closing is caught up (default 30 s). |
+| | Only move down to | 0 % = don't move while a contact is open. Otherwise move only down to this position (vent gap). |
+| **Illuminance** | Illuminance sensor | Enables the *Illuminance* trigger and the lux thresholds. If unavailable, sunrise/sunset is used. |
+| | Illuminance must persist for | Minutes above/below the threshold before the cover moves (default 5, up to 6 h). |
+| **Calendars** | Days off from these calendars | Any calendar in Home Assistant, e.g. public holidays (*Holiday* integration) and school holidays (*Remote calendar*). Every day with an event counts as a day off. |
+| | On days off move like on | Weekday whose plan is used on days off (default Sunday). Days off are marked in the week overview. |
+| | Profiles from this calendar | An event named like a profile (e.g. *Vacation*) switches to that profile while it is running. |
+| **Display** | Opening/closing swapped | For covers that report *closing* while opening (and vice versa): the right button lights up and the status text is correct. Commands, position and schedule stay unchanged. |
+| **Position buttons** | Own position buttons | Use own buttons instead of the hub's. |
 
 3. **Configure the hub** to define the position buttons for all covers.
+
+### Public and school holidays
+
+- Public holidays: add the core **Holiday** integration (country *Germany*, optionally a state). It provides a calendar such as `calendar.deutschland_ni`.
+- School holidays: add the core **Remote calendar** integration with an ICS feed, e.g. `https://www.feiertage-deutschland.de/kalender-download/ics/schulferien-niedersachsen.ics` (one file per state: `schulferien-bayern.ics`, `schulferien-nordrhein-westfalen.ics`, …).
+- Then select these calendars under *Calendars → Days off from these calendars*.
 
 ### How the times work
 
@@ -99,10 +109,13 @@ show_week: true         # week overview in the schedule section
 show_next: true         # "· opens 07:30" in the subtitle
 card_style: prism_auto  # prism_auto (light/dark like HA, default) | prism (dark) | prism_light
 invert: false           # only for covers without a schedule: opening/closing reported the other way round
+hub_button: false       # button below the card that opens the hub as a popup
 ```
 
 - **Tap the chevron** (top right) to open the schedule. The automation switch is at the top of the schedule.
-- A small **automation icon** top right shows that the automation of this cover is on.
+- A small **calendar icon** top right is blue while the automation of this cover is on, grey while it is off. Contacts are shown next to it as door/window icons.
+- With `hub_button: true` a button below the card opens the **hub as a popup** (close with ✕, Esc or a tap outside).
+- While moving the subtitle shows the position, e.g. *Opening … 45 %*. The position button closest to the current position (within 8 %) is highlighted.
 - **Long press / right click** on the title opens the more-info dialog.
 
 The card also works for covers without a schedule (then it only shows controls and the hub's position buttons).

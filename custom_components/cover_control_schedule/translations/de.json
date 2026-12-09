@@ -1,4 +1,12 @@
 {
+  "selector": {
+    "presets": {
+      "fields": { "position": "Position", "name": "Name (optional)", "icon": "Symbol (optional)" }
+    },
+    "weekday": {
+      "options": { "0": "Montag", "1": "Dienstag", "2": "Mittwoch", "3": "Donnerstag", "4": "Freitag", "5": "Samstag", "6": "Sonntag" }
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -23,27 +31,81 @@
   "options": {
     "step": {
       "init": {
-        "title": "Einstellungen",
-        "description": "Zeiten, Profile und Auslöser stellst du direkt in der Karte ein. Hier stehen Kontakte, Helligkeitssensor und Positions-Taster.",
+        "title": "Einstellungen der Jalousie",
+        "description": "Öffnungs- und Schließzeiten, Profile und die Automatik stellst du direkt in der Jalousie-Karte ein (Pfeil oben rechts). Hier legst du fest, worauf der Zeitplan zusätzlich achten soll. Abschnitte, in denen schon etwas eingestellt ist, sind aufgeklappt.",
+        "sections": {
+          "contacts_section": {
+            "name": "Fenster & Türen",
+            "description": "Verhindert, dass die Jalousie dich aussperrt: Solange ein Kontakt offen ist, fährt der Zeitplan nicht zu.",
+            "data": {
+              "contacts": "Kontakte",
+              "contact_close_delay": "Schließen nachholen, wenn alle zu sind, nach",
+              "vent_position": "Bei offenem Kontakt nur herunterfahren bis"
+            },
+            "data_description": {
+              "contacts": "Tür- oder Fensterkontakte dieser Jalousie, z. B. die Terrassentür. Sie erscheinen auch als kleines Symbol in der Karte.",
+              "contact_close_delay": "Sekunden, die alle Kontakte zu sein müssen, bevor das ausgelassene Schließen nachgeholt wird.",
+              "vent_position": "0 % = gar nicht fahren, solange offen. Z. B. 20 % = auf Lüftungsspalt fahren."
+            }
+          },
+          "lux_section": {
+            "name": "Helligkeit",
+            "description": "Mit einem Helligkeitssensor kann die Jalousie nach Lux statt nach Uhrzeit oder Sonne fahren. In der Karte gibt es dann den Auslöser „Helligkeit“ und die Lux-Schwelle.",
+            "data": {
+              "lux_sensor": "Helligkeitssensor",
+              "lux_delay": "Helligkeit muss so lange anliegen"
+            },
+            "data_description": {
+              "lux_sensor": "Leer lassen, wenn du keinen hast. Ist er nicht erreichbar, gilt Sonnenauf- bzw. -untergang.",
+              "lux_delay": "Minuten über bzw. unter der Schwelle, bevor gefahren wird (Schutz gegen kurze Wolken oder Scheinwerfer)."
+            }
+          },
+          "calendar_section": {
+            "name": "Kalender",
+            "description": "Feiertage, Schulferien oder Urlaub aus Kalendern in Home Assistant berücksichtigen.",
+            "data": {
+              "free_day_calendars": "Freie Tage aus diesen Kalendern",
+              "free_day_plan": "An freien Tagen fahren wie am",
+              "profile_calendar": "Profile aus diesem Kalender"
+            },
+            "data_description": {
+              "free_day_calendars": "Z. B. „Deutschland, NI“ (Feiertage) und „Schulferien Niedersachsen“. Jeder Tag mit einem Termin darin gilt als frei.",
+              "free_day_plan": "Meist Sonntag (lange schlafen) oder Samstag.",
+              "profile_calendar": "Ein Termin mit dem Namen eines Profils (z. B. „Urlaub“) schaltet dieses Profil ein, solange er läuft."
+            }
+          },
+          "display_section": {
+            "name": "Anzeige",
+            "description": "Nur für Jalousien, deren Rückmeldung beim Fahren vertauscht ist.",
+            "data": {
+              "invert": "Öffnet/Schließt vertauscht"
+            },
+            "data_description": {
+              "invert": "Einschalten, wenn beim Öffnen der Pfeil nach unten leuchtet bzw. „Schließt“ dasteht. Befehle, Position und Zeitplan ändern sich nicht."
+            }
+          },
+          "presets_section": {
+            "name": "Positions-Taster",
+            "description": "Normalerweise gelten die Taster der Zentrale für alle Jalousien. Hier kann diese Jalousie eigene bekommen.",
+            "data": {
+              "own_presets": "Eigene Positions-Taster verwenden",
+              "presets": "Eigene Positions-Taster"
+            },
+            "data_description": {
+              "own_presets": "Aus = Taster der Zentrale (Cover Control & Schedule – Zentrale → Konfigurieren).",
+              "presets": "Prozent: 100 = ganz offen, 0 = ganz zu. Name und Symbol sind optional, z. B. „Lüften“ bei 30 %."
+            }
+          }
+        }
+      },
+      "hub": {
+        "title": "Positions-Taster für alle Jalousien",
+        "description": "Diese Taster erscheinen in allen Jalousie-Karten und in der Zentrale. Einzelne Jalousien können unter ihren eigenen Einstellungen abweichende Taster bekommen.",
         "data": {
-          "contacts": "Fenster-/Türkontakte",
-          "contact_close_delay": "Schließen nachholen nach",
-          "vent_position": "Lüftungsposition bei offenem Kontakt",
-          "lux_sensor": "Helligkeitssensor (optional)",
-          "lux_delay": "Helligkeit muss so lange anliegen",
-          "invert": "Öffnet/Schließt vertauscht",
-          "own_presets": "Eigene Positions-Taster statt der Zentrale",
           "presets": "Positions-Taster"
         },
         "data_description": {
-          "contacts": "Solange einer offen ist, fährt der Zeitplan die Jalousie nicht zu. Sobald alle zu sind, wird das Schließen nachgeholt.",
-          "contact_close_delay": "Wie lange alle Kontakte zu sein müssen, bevor das Schließen nachgeholt wird.",
-          "vent_position": "0 = gar nicht fahren. Sonst fährt die Jalousie bei offenem Kontakt nur bis hierhin (z. B. 20 %).",
-          "lux_sensor": "Damit gibt es den Auslöser „Helligkeit“ und die Lux-Schwellen in der Karte. Ist der Sensor nicht erreichbar, gilt Sonnenauf- bzw. -untergang.",
-          "lux_delay": "Schutz gegen kurze Wolken oder Scheinwerfer.",
-          "invert": "Für Jalousien, die beim Öffnen „schließt“ melden (und umgekehrt): Dann leuchtet der richtige Taster und der Text „Öffnet/Schließt“ stimmt. Befehle, Position und Zeitplan bleiben unverändert.",
-          "own_presets": "Aus = es gelten die Positions-Taster der Zentrale.",
-          "presets": "Prozent: 100 = offen, 0 = zu. Name und Icon sind optional."
+          "presets": "Prozent: 100 = ganz offen, 0 = ganz zu. Name und Symbol sind optional, z. B. „Lüften“ bei 30 %."
         }
       }
     }

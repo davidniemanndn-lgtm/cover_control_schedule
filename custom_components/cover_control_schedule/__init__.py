@@ -129,6 +129,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 call.data.get("profile"),
                 call.data.get("open_trigger"),
                 call.data.get("close_trigger"),
+                call.data.get("open_offset"),
+                call.data.get("close_offset"),
             )
 
     async def copy_plan(call: ServiceCall) -> ServiceResponse:
@@ -174,6 +176,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional("close"): vol.Any(None, "", hm),
                 vol.Optional("open_trigger"): vol.In(TRIGGERS),
                 vol.Optional("close_trigger"): vol.In(TRIGGERS),
+                vol.Optional("open_offset"): vol.All(vol.Coerce(int), vol.Range(min=-360, max=360)),
+                vol.Optional("close_offset"): vol.All(vol.Coerce(int), vol.Range(min=-360, max=360)),
                 vol.Optional("profile"): cv.string,
             },
             False,

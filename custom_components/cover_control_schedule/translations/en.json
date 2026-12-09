@@ -1,4 +1,12 @@
 {
+  "selector": {
+    "presets": {
+      "fields": { "position": "Position", "name": "Name (optional)", "icon": "Icon (optional)" }
+    },
+    "weekday": {
+      "options": { "0": "Monday", "1": "Tuesday", "2": "Wednesday", "3": "Thursday", "4": "Friday", "5": "Saturday", "6": "Sunday" }
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -23,27 +31,81 @@
   "options": {
     "step": {
       "init": {
-        "title": "Settings",
-        "description": "Times, profiles and triggers are set in the card. Contacts, illuminance sensor and position buttons are set here.",
+        "title": "Cover settings",
+        "description": "Opening and closing times, profiles and the automation are set in the cover card (chevron top right). Here you set what the schedule should also take into account. Sections that already contain settings are expanded.",
+        "sections": {
+          "contacts_section": {
+            "name": "Windows & doors",
+            "description": "Keeps the cover from locking you out: while a contact is open, the schedule does not close it.",
+            "data": {
+              "contacts": "Contacts",
+              "contact_close_delay": "Catch up closing once all are closed, after",
+              "vent_position": "While a contact is open, only move down to"
+            },
+            "data_description": {
+              "contacts": "Door or window contacts of this cover, e.g. the patio door. They also show up as small icons in the card.",
+              "contact_close_delay": "Seconds all contacts must be closed before the skipped closing is caught up.",
+              "vent_position": "0 % = don't move while open. E.g. 20 % = move to a ventilation gap."
+            }
+          },
+          "lux_section": {
+            "name": "Illuminance",
+            "description": "With an illuminance sensor the cover can move by lux instead of time or sun. The card then offers the “Illuminance” trigger and the lux threshold.",
+            "data": {
+              "lux_sensor": "Illuminance sensor",
+              "lux_delay": "Illuminance must persist for"
+            },
+            "data_description": {
+              "lux_sensor": "Leave empty if you have none. If it is unavailable, sunrise/sunset is used.",
+              "lux_delay": "Minutes above/below the threshold before moving (protects against short clouds or headlights)."
+            }
+          },
+          "calendar_section": {
+            "name": "Calendars",
+            "description": "Take public holidays, school holidays or vacation from calendars in Home Assistant into account.",
+            "data": {
+              "free_day_calendars": "Days off from these calendars",
+              "free_day_plan": "On days off move like on",
+              "profile_calendar": "Profiles from this calendar"
+            },
+            "data_description": {
+              "free_day_calendars": "E.g. public holidays and school holidays. Every day with an event in them counts as a day off.",
+              "free_day_plan": "Usually Sunday (sleep in) or Saturday.",
+              "profile_calendar": "An event named like a profile (e.g. “Vacation”) switches to that profile while it is running."
+            }
+          },
+          "display_section": {
+            "name": "Display",
+            "description": "Only for covers whose feedback is swapped while moving.",
+            "data": {
+              "invert": "Opening/closing swapped"
+            },
+            "data_description": {
+              "invert": "Turn on if the down arrow lights up or “Closing” is shown while opening. Commands, position and schedule do not change."
+            }
+          },
+          "presets_section": {
+            "name": "Position buttons",
+            "description": "Normally the hub's buttons apply to all covers. Here this cover can get its own.",
+            "data": {
+              "own_presets": "Use own position buttons",
+              "presets": "Own position buttons"
+            },
+            "data_description": {
+              "own_presets": "Off = the hub's buttons (Cover Control & Schedule – Hub → Configure).",
+              "presets": "Percent: 100 = fully open, 0 = fully closed. Name and icon are optional, e.g. “Vent” at 30 %."
+            }
+          }
+        }
+      },
+      "hub": {
+        "title": "Position buttons for all covers",
+        "description": "These buttons show up in all cover cards and in the hub. Single covers can get different buttons in their own settings.",
         "data": {
-          "contacts": "Window/door contacts",
-          "contact_close_delay": "Catch up closing after",
-          "vent_position": "Vent position while a contact is open",
-          "lux_sensor": "Illuminance sensor (optional)",
-          "lux_delay": "Illuminance must persist for",
-          "invert": "Opening/closing swapped",
-          "own_presets": "Own position buttons instead of the hub's",
           "presets": "Position buttons"
         },
         "data_description": {
-          "contacts": "While one is open, the schedule does not close the cover. Once all are closed, closing is caught up.",
-          "contact_close_delay": "How long all contacts must be closed before closing is caught up.",
-          "vent_position": "0 = don't move. Otherwise the cover only moves down to this position (e.g. 20 %).",
-          "lux_sensor": "Enables the “Illuminance” trigger and lux thresholds in the card. If the sensor is unavailable, sunrise/sunset is used.",
-          "lux_delay": "Protects against short clouds or headlights.",
-          "invert": "For covers that report “closing” while opening (and vice versa): the right button lights up and “Opening/Closing” is correct. Commands, position and schedule stay unchanged.",
-          "own_presets": "Off = the position buttons of the hub apply.",
-          "presets": "Percent: 100 = open, 0 = closed. Name and icon are optional."
+          "presets": "Percent: 100 = fully open, 0 = fully closed. Name and icon are optional, e.g. “Vent” at 30 %."
         }
       }
     }

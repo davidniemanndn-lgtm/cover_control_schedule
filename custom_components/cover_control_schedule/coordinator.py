@@ -1,6 +1,7 @@
 """Zeitplan einer Jalousie: Profile, Auslöser (Uhrzeit, Sonne, Helligkeit), Kontakte."""
 from __future__ import annotations
 
+import asyncio
 import copy
 from datetime import date, datetime, time, timedelta
 import logging
@@ -9,7 +10,13 @@ from typing import Any, Callable
 
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET, STATE_ON
+from homeassistant.const import (
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    SUN_EVENT_SUNRISE,
+    SUN_EVENT_SUNSET,
+)
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -17,6 +24,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
     async_track_time_change,
+    async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.sun import get_astral_event_date
@@ -24,12 +32,17 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ALL_GROUPS,
+    CALENDAR_REFRESH_MINUTES,
     CATCH_UP_MINUTES,
     CONF_CONTACT_CLOSE_DELAY,
     CONF_CONTACTS,
     CONF_COVER_ENTITY,
     CONF_LUX_DELAY,
+    CONF_FREE_CALENDARS,
+    CONF_FREE_DAY_PLAN,
     CONF_INVERT,
+    CONF_PROFILE_CALENDAR,
+    DEFAULT_FREE_DAY_PLAN,
     CONF_LUX_SENSOR,
     CONF_NAME,
     CONF_OWN_PRESETS,
@@ -141,8 +154,8 @@ def normalize_profile(data: dict | None, base: dict | None = None) -> dict:
         out["times"][g] = cell
     out["open_position"] = _clamp_int(merged.get("open_position"), 0, 100, 100)
     out["close_position"] = _clamp_int(merged.get("close_position"), 0, 100, 0)
-    out["open_offset"] = _clamp_int(merged.get("open_offset"), -180, 180, 0)
-    out["close_offset"] = _clamp_int(merged.get("close_offset"), -180, 180, 0)
+    out["open_offset"] = _clamp_int(merged.get("open_offset"), -360, 360, 0)
+    out["close_offset"] = _clamp_int(merged.get("close_offset"), -360, 360, 0)
     out["open_earliest"] = _hhmm(merged.get("open_earliest"), "06:00")
     out["open_latest"] = _hhmm(merged.get("open_latest"), "09:30")
     out["close_earliest"] = _hhmm(merged.get("close_earliest"), "16:00")
@@ -214,6 +227,11 @@ class CoverScheduleCoordinator:
         self.vent_position = int(opts.get(CONF_VENT_POSITION, DEFAULT_VENT_POSITION))
         self.lux_sensor: str | None = opts.get(CONF_LUX_SENSOR) or None
         self.lux_delay = int(opts.get(CONF_LUX_DELAY, DEFAULT_LUX_DELAY))
+        self.free_calendars: list[str] = list(opts.get(CONF_FREE_CALENDARS) or [])
+        self.free_day_plan = int(opts.get(CONF_FREE_DAY_PLAN, DEFAULT_FREE_DAY_PLAN))
+        self.profile_calendar: str | None = opts.get(CONF_PROFILE_CALENDAR) or None
+        self._free_dates: dict[date, str] = {}
+        self._cal_events: list[tuple[datetime, datetime, str]] = []
         self.invert = bool(opts.get(CONF_INVERT, False))
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.data: dict = {}
@@ -256,6 +274,13 @@ class CoverScheduleCoordinator:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [self.lux_sensor], self._on_lux_change)
             )
+        if self.free_calendars or self.profile_calendar:
+            await self._async_refresh_calendars()
+            self._unsubs.append(
+                async_track_time_interval(
+                    self.hass, self._async_refresh_calendars, timedelta(minutes=CALENDAR_REFRESH_MINUTES)
+                )
+            )
         # Beim Start alles Vergangene als erledigt markieren (nichts nachholen)
         self._evaluate(dt_util.now(), startup=True)
 
@@ -267,6 +292,82 @@ class CoverScheduleCoordinator:
         if self._contact_timer:
             self._contact_timer()
             self._contact_timer = None
+
+    # ---------------------------------------------------------- Kalender
+    @staticmethod
+    def _to_dt(value: Any) -> tuple[datetime, bool] | None:
+        """Termin-Zeit aus calendar.get_events: Datum (ganztägig) oder Datum mit Uhrzeit."""
+        text = str(value or "")
+        if len(text) == 10:
+            d = dt_util.parse_date(text)
+            return (datetime.combine(d, time(), tzinfo=dt_util.get_default_time_zone()), True) if d else None
+        parsed = dt_util.parse_datetime(text)
+        if parsed is None:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+        return dt_util.as_local(parsed), False
+
+    async def _async_refresh_calendars(self, _now: datetime | None = None) -> None:
+        """Lädt Termine der nächsten Tage: freie Tage (Feiertage, Ferien) und Profil-Termine."""
+        entities = [*self.free_calendars, *([self.profile_calendar] if self.profile_calendar else [])]
+        if not entities:
+            return
+        start = datetime.combine(dt_util.now().date() - timedelta(days=7), time(), tzinfo=dt_util.get_default_time_zone())
+        end = start + timedelta(days=22)
+        try:
+            result = await self.hass.services.async_call(
+                "calendar",
+                "get_events",
+                {"entity_id": entities, "start_date_time": start.isoformat(), "end_date_time": end.isoformat()},
+                blocking=True,
+                return_response=True,
+            )
+        except Exception as err:  # noqa: BLE001 - Kalender darf den Zeitplan nie stören
+            # kurz nach einem Neustart sind Kalender oft noch nicht geladen: in 1 Minute erneut
+            _LOGGER.debug("%s: Kalender noch nicht lesbar (%s), neuer Versuch in 1 Minute", self.name, err)
+            self._unsubs.append(
+                async_call_later(
+                    self.hass, 60, lambda _now: self.hass.async_create_task(self._async_refresh_calendars())
+                )
+            )
+            return
+        free: dict[date, str] = {}
+        events: list[tuple[datetime, datetime, str]] = []
+        for entity_id, payload in (result or {}).items():
+            for ev in (payload or {}).get("events", []):
+                s, e = self._to_dt(ev.get("start")), self._to_dt(ev.get("end"))
+                if not s or not e:
+                    continue
+                summary = str(ev.get("summary") or "").strip()
+                if entity_id in self.free_calendars:
+                    # alle Tage, die der Termin berührt (Ende bei ganztägigen Terminen exklusiv)
+                    d = s[0].date()
+                    last = (e[0] - timedelta(seconds=1)).date()
+                    while d <= last:
+                        free.setdefault(d, summary)
+                        d += timedelta(days=1)
+                if entity_id == self.profile_calendar:
+                    events.append((s[0], e[0], summary))
+        if free != self._free_dates or events != self._cal_events:
+            self._free_dates, self._cal_events = free, events
+            self.changed(save=False)
+
+    def free_day(self, day: date) -> str | None:
+        """Name des Feiertags / der Ferien, wenn der Tag frei ist."""
+        return self._free_dates.get(day)
+
+    def calendar_profile(self, day: date | None = None) -> str | None:
+        """Profil aus dem Profil-Kalender (Termin-Titel = Profilname, Groß-/Kleinschreibung egal)."""
+        if not self._cal_events:
+            return None
+        now = dt_util.now()
+        ref = now if day is None or day == now.date() else datetime.combine(day, time(12), tzinfo=now.tzinfo)
+        names = {n.strip().lower(): n for n in self.profiles}
+        for start, end, summary in self._cal_events:
+            if start <= ref < end and summary.lower() in names:
+                return names[summary.lower()]
+        return None
 
     def _save(self) -> None:
         self._store.async_delay_save(
@@ -306,6 +407,9 @@ class CoverScheduleCoordinator:
 
     def active_profile_name(self, day: date | None = None) -> str:
         """Profil mit Zeitraum, der den Tag enthält, sonst das gewählte Grundprofil."""
+        cal = self.calendar_profile(day)
+        if cal:
+            return cal
         iso = (day or dt_util.now().date()).isoformat()
         hits = [
             (p["period"]["start"], name)
@@ -349,7 +453,9 @@ class CoverScheduleCoordinator:
     def plan_for(self, day: date, profile: dict | None = None, lux_available: bool | None = None) -> dict:
         """Öffnen/Schließen eines Tages: Zeitpunkt oder Zeitfenster (Helligkeit)."""
         p = profile or self.profiles[self.active_profile_name(day)]
-        group = group_for(p["mode"], day.weekday())
+        # freie Tage (Feiertage, Ferien) fahren nach dem Plan des eingestellten Wochentags
+        weekday = self.free_day_plan if self.free_day(day) else day.weekday()
+        group = group_for(p["mode"], weekday)
         t = p["times"][group]
         if lux_available is None:
             lux_available = self.lux_value() is not None
@@ -389,6 +495,8 @@ class CoverScheduleCoordinator:
                 d = monday + timedelta(days=i)
                 plan = self.plan_for(d, prof, lux_ok)
                 entry: dict = {"date": d.isoformat()}
+                if self.free_day(d):
+                    entry["free"] = self.free_day(d)
                 for kind in ("open", "close"):
                     ev = plan[kind]
                     entry[kind] = ev["at"].strftime("%H:%M")
@@ -433,7 +541,8 @@ class CoverScheduleCoordinator:
         if not value:
             return False
         if value is True:  # ältere Daten ohne Zeitpunkt
-            return True
+            # ältere Vermerke ohne Zeitpunkt: erst erledigt, wenn die geplante Zeit (plus Toleranz) vorbei ist
+            return self._ref(ev) + timedelta(minutes=CATCH_UP_MINUTES) <= dt_util.now()
         recorded = dt_util.parse_datetime(str(value))
         return recorded is None or self._ref(ev) <= recorded + timedelta(minutes=1)
 
@@ -458,6 +567,13 @@ class CoverScheduleCoordinator:
         profile = self.profiles[self.active_profile_name(today)]
         catch = timedelta(minutes=CATCH_UP_MINUTES)
         changed = False
+
+        # Profil aus Kalender oder Zeitraum gewechselt? Dann Karten und Entitäten aktualisieren
+        active = self.active_profile_name(today)
+        if active != getattr(self, "_last_active", None):
+            self._last_active = active
+            self._week_cache = None
+            changed = True
 
         if self.data.get("done", {}).get("date") != today.isoformat():
             self.data["done"] = {"date": today.isoformat()}
@@ -505,22 +621,23 @@ class CoverScheduleCoordinator:
             self.changed()
 
     async def _async_run(self, kind: str, position: int) -> None:
+        # Vermerkt wird nur, was wirklich geschickt wurde ("skipped", wenn die Jalousie fehlte)
         if kind == "open":
             self.data["pending_close"] = False
-            await self.async_set_position(position)
-            self._record("open", position)
+            ok = await self.async_set_position(position)
+            self._record("open" if ok else "skipped", position)
             return
         if self.contacts and self.contact_lock and self.contacts_open():
             self.data["pending_close"] = True
             if self.vent_position > position:
-                await self.async_set_position(self.vent_position)
-                self._record("vent", self.vent_position)
+                ok = await self.async_set_position(self.vent_position)
+                self._record("vent" if ok else "skipped", self.vent_position)
             else:
                 self._record("blocked", None)
             return
         self.data["pending_close"] = False
-        await self.async_set_position(position)
-        self._record("close", position)
+        ok = await self.async_set_position(position)
+        self._record("close" if ok else "skipped", position)
 
     def _record(self, action: str, position: int | None) -> None:
         self.last_action = {
@@ -530,11 +647,18 @@ class CoverScheduleCoordinator:
         }
         self.changed()
 
-    async def async_set_position(self, position: int) -> None:
+    async def async_set_position(self, position: int) -> bool:
+        """Fährt die Jalousie. Ist sie (z. B. kurz nach einem Neustart) noch nicht erreichbar,
+        wird bis zu 5 Minuten gewartet. Gibt zurück, ob der Befehl geschickt wurde."""
         state = self.hass.states.get(self.cover_entity)
-        if state is None:
-            _LOGGER.warning("%s: %s nicht gefunden", self.name, self.cover_entity)
-            return
+        for _ in range(30):
+            if state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                break
+            await asyncio.sleep(10)
+            state = self.hass.states.get(self.cover_entity)
+        else:
+            _LOGGER.warning("%s: %s nicht erreichbar, Fahrt ausgelassen", self.name, self.cover_entity)
+            return False
         features = int(state.attributes.get("supported_features") or 0)
         # „Öffnet/Schließt vertauscht“ betrifft nur die Anzeige in den Karten
         target = position
@@ -547,6 +671,7 @@ class CoverScheduleCoordinator:
         await self.hass.services.async_call(
             "cover", service, {"entity_id": self.cover_entity, **data}, blocking=False
         )
+        return True
 
     # ---------------------------------------------------------- Kontakte
     @callback
@@ -664,6 +789,8 @@ class CoverScheduleCoordinator:
         profile: str | None = None,
         open_trigger: str | None = None,
         close_trigger: str | None = None,
+        open_offset: int | None = None,
+        close_offset: int | None = None,
     ) -> None:
         name = profile or self.active_profile_name()
         prof = self._require(name)
@@ -679,6 +806,11 @@ class CoverScheduleCoordinator:
                 cell["open_trigger"] = open_trigger
             if close_trigger in TRIGGERS:
                 cell["close_trigger"] = close_trigger
+        # Versatz gilt für das ganze Profil (Sonnenauf- bzw. -untergang)
+        if open_offset is not None:
+            prof["open_offset"] = max(-360, min(360, int(open_offset)))
+        if close_offset is not None:
+            prof["close_offset"] = max(-360, min(360, int(close_offset)))
         self.changed()
 
     def apply_plan(self, plan: dict, target: str | None) -> str:
@@ -734,6 +866,10 @@ class CoverScheduleCoordinator:
             "vent_position": self.vent_position,
             "lux_sensor": self.lux_sensor,
             "lux_delay": self.lux_delay,
+            # Kalender: freie Tage dieser und nächster Woche, Plan-Wochentag, Profil aus dem Kalender
+            "free_days": {d.isoformat(): n for d, n in sorted(self._free_dates.items()) if dt_util.now().date() - timedelta(days=7) <= d <= dt_util.now().date() + timedelta(days=14)},
+            "free_day_plan": self.free_day_plan,
+            "calendar_profile": self.calendar_profile(),
             "invert": self.invert,
             "last_action": self.last_action,
         }

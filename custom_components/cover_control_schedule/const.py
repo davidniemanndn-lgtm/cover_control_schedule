@@ -34,6 +34,14 @@ CONF_LUX_SENSOR = "lux_sensor"
 
 # Jalousie meldet beim Öffnen "closing" (und umgekehrt): nur die Anzeige in den Karten tauschen
 CONF_INVERT = "invert"
+
+# Kalender: freie Tage (Feiertage, Ferien) nutzen den Plan eines anderen Wochentags;
+# ein Termin im Profil-Kalender, dessen Titel einem Profil entspricht, schaltet dieses Profil ein
+CONF_FREE_CALENDARS = "free_day_calendars"
+CONF_FREE_DAY_PLAN = "free_day_plan"
+DEFAULT_FREE_DAY_PLAN = "6"
+CONF_PROFILE_CALENDAR = "profile_calendar"
+CALENDAR_REFRESH_MINUTES = 30
 CONF_LUX_DELAY = "lux_delay"
 DEFAULT_LUX_DELAY = 5
 

@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.4";
+  const VERSION = "2026.12.8";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -20,6 +20,9 @@
       profile: "Profil", active: "aktiv", activate: "Aktivieren", mode: "Modus",
       modes: { weekdays_weekend: "Werktage + Wochenende", weekdays_sat_sun: "Mo–Fr + Sa + So", mon_sat_sun: "Mo–Sa + So", daily: "Täglich", custom: "Eigener Wochenplan" },
       cell_hint: "Symbol antippen: Uhrzeit → Sonne → Helligkeit", unchanged: "unverändert", tomorrow: "morgen",
+      contact_open: "offen", contact_closed: "geschlossen",
+      lux_hub_hint: "Lux-Schwelle in der Jalousie-Karte",
+      free_today: "Heute frei ({n}): Plan von {d}", from_calendar: "Kalender",
       auto_on_hint: "An – die Jalousie fährt nach diesem Zeitplan", auto_off_hint: "Aus – der Zeitplan fährt die Jalousie nicht",
       trig_open_sun: "Sonnenaufgang", trig_close_sun: "Sonnenuntergang",
       groups: { wd: "Mo–Fr", we: "Sa–So", sa: "Samstag", ms: "Mo–Sa", su: "Sonntag", all: "Täglich",
@@ -51,6 +54,9 @@
       profile: "Profile", active: "active", activate: "Activate", mode: "Mode",
       modes: { weekdays_weekend: "Weekdays + weekend", weekdays_sat_sun: "Mon–Fri + Sat + Sun", mon_sat_sun: "Mon–Sat + Sun", daily: "Daily", custom: "Custom week plan" },
       cell_hint: "Tap the icon: time → sun → illuminance", unchanged: "unchanged", tomorrow: "tomorrow",
+      contact_open: "open", contact_closed: "closed",
+      lux_hub_hint: "lux threshold in the cover card",
+      free_today: "Day off today ({n}): plan of {d}", from_calendar: "calendar",
       auto_on_hint: "On – the cover moves on this schedule", auto_off_hint: "Off – the schedule does not move the cover",
       trig_open_sun: "Sunrise", trig_close_sun: "Sunset",
       groups: { wd: "Mon–Fri", we: "Sat–Sun", sa: "Saturday", ms: "Mon–Sat", su: "Sunday", all: "Daily",
@@ -119,6 +125,13 @@
     }
     return null;
   }
+  // Linien-Symbole für Fenster und Türen, übernommen aus der ezaiot-Thermostat-Karte (PZ_CONTACT_SVG)
+  const CONTACT_SVG = {
+    window: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M12 3.5v17M3.5 12h17"/>',
+    window_open: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5" opacity=".45"/><path d="M3.5 3.5 12 1.8v20.4l-8.5-1.7z" fill="currentColor" fill-opacity=".18"/><path d="M7.75 2.65v18.7M3.5 12H12"/>',
+    door: '<path d="M6.5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 17.5 5v15.5M4 20.5h16"/><circle cx="14.6" cy="12.5" r=".6" fill="currentColor"/>',
+    door_open: '<path d="M6.5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 17.5 5v15.5M4 20.5h16" opacity=".45"/><path d="M6.5 3.5 13.5 1.8v20.4l-7-1.7z" fill="currentColor" fill-opacity=".18"/><circle cx="11.6" cy="12.3" r=".6" fill="currentColor"/>',
+  };
   /** Prism hell? "prism_light" immer, "prism_auto" (Standard) wie der Hell-/Dunkelmodus von HA. */
   const isLight = (style, hass) => style === "prism_light" || ((style || "prism_auto") === "prism_auto" && hass?.themes?.darkMode === false);
   const STYLE_FIELD = { name: "card_style", selector: { select: { mode: "dropdown", options: [
@@ -231,6 +244,14 @@
     }
     .mini-btn.on ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
     .mini-btn.rot ha-icon { transform: rotate(180deg); }
+    /* Kontakte neben der Automatik: grau = zu, orange leuchtend = offen */
+    .hub-row { margin-top: 12px; }
+    .hub-row .btn { width: 100%; height: 40px; border-radius: 14px; }
+    .contact-ind { display: flex; gap: 6px; }
+    .contact-ind:empty { display: none; }
+    .mini-btn.contact.open { color: var(--pz-accent); background: var(--pz-inset-bg); box-shadow: var(--pz-inset); border-color: color-mix(in srgb, var(--pz-accent) 60%, transparent); }
+    .mini-btn.contact svg { width: 19px; height: 19px; }
+    .mini-btn.contact.open svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-accent) 80%, transparent)); }
 
     /* Positionslinie: eingelassen, Füllung leuchtend blau */
     .slider-track {
@@ -371,6 +392,7 @@
       padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
     .week .d { color: var(--pz-muted); }
     .week .d.today { color: var(--pz-blue-ink); font-weight: 700; }
+    .week .d.free { color: var(--pz-amber); font-weight: 700; text-decoration: underline dotted; }
     .week .track { position: relative; height: 18px; border-radius: 6px; overflow: hidden; background: var(--pz-inset-bg); }
     .week .o { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(14, 165, 233, 0.75), rgba(56, 189, 248, 0.9));
       display: flex; align-items: center; justify-content: center; color: #fff; white-space: nowrap; overflow: hidden; font-weight: 600; }
@@ -417,7 +439,7 @@
       }
       if (i < todayIdx) inner += `<div class="past" style="width:100%"></div>`;
       if (i === todayIdx) inner += `<div class="past" style="width:${nowPct}%"></div><div class="now" style="left:${nowPct}%"></div>`;
-      html += `<div class="d ${i === todayIdx ? "today" : ""}">${t.days_short[i]}</div><div class="track">${inner}</div>`;
+      html += `<div class="d ${i === todayIdx ? "today" : ""} ${d.free ? "free" : ""}" ${d.free ? `title="${esc(d.free)}"` : ""}>${t.days_short[i]}</div><div class="track">${inner}</div>`;
     });
     return html + `</div>`;
   }
@@ -467,6 +489,18 @@
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + i);
     return d;
   }
+  /** Versatz als Text: "+45 min", "-1 h 30 min", "+2 h". */
+  const fmtOff = (m) => {
+    const a = Math.abs(m), s = m > 0 ? "+" : m < 0 ? "-" : "";
+    if (a < 60) return `${s}${a} min`;
+    return `${s}${Math.floor(a / 60)} h${a % 60 ? ` ${a % 60} min` : ""}`;
+  };
+  /** Nächster Versatz-Wert: bis 1 h in 5-, darüber in 15-Minuten-Schritten, höchstens ±6 h. */
+  const offStep = (cur, dir) => {
+    let next = cur + dir * (Math.abs(cur + dir * 5) > 60 ? 15 : 5);
+    if (Math.abs(next) > 60) next = Math.round(next / 15) * 15;
+    return Math.max(-360, Math.min(360, next));
+  };
   const fromMin = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(Math.round(m % 60)).padStart(2, "0")}`;
 
   /** Geschätzte Zeit einer Zelle (Uhrzeit, Sonne oder Helligkeitsfenster). */
@@ -482,13 +516,17 @@
   }
 
   /** Woche (Mo–So) aus einem, auch ungespeicherten, Profil berechnen. */
-  function weekFromProfile(profile, hass) {
+  function weekFromProfile(profile, hass, attrs) {
     const out = [];
     for (let i = 0; i < 7; i++) {
-      const cell = profile.times[groupFor(profile.mode, i)] || { open: "07:00", close: "20:00" };
+      // freie Tage (Feiertage, Ferien aus den Kalendern) nutzen den Plan des eingestellten Wochentags
+      const iso = (() => { const x = weekDate(i); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
+      const free = attrs?.free_days?.[iso];
+      const cell = profile.times[groupFor(profile.mode, free ? Number(attrs.free_day_plan ?? 6) : i)] || { open: "07:00", close: "20:00" };
       const o = cellPlan(profile, cell, "open", hass, weekDate(i));
       const c = cellPlan(profile, cell, "close", hass, weekDate(i));
       const d = { open: o.at, close: c.at, open_sun: o.trig === "sun", close_sun: c.trig === "sun" };
+      if (free) d.free = free;
       if (o.window) d.open_window = o.window;
       if (c.window) d.close_window = c.window;
       out.push(d);
@@ -538,13 +576,14 @@
               { name: "show_week", selector: { boolean: {} } },
               { name: "show_next", selector: { boolean: {} } },
               { name: "invert", selector: { boolean: {} } },
+              { name: "hub_button", selector: { boolean: {} } },
             ],
           },
         ],
         computeLabel: (s) => ({
           entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design",
           hide_slider: "Positionslinie ausblenden", show_presets: "Positions-Taster anzeigen",
-          show_week: "Wochenübersicht im Zeitplan", show_next: "Nächste Fahrt im Untertitel", invert: "Öffnet/Schließt vertauscht (ohne Zeitplan)",
+          show_week: "Wochenübersicht im Zeitplan", show_next: "Nächste Fahrt im Untertitel", invert: "Öffnet/Schließt vertauscht (ohne Zeitplan)", hub_button: "Taster Zentrale (Popup)",
         }[s.name]),
       };
     }
@@ -560,6 +599,7 @@
     set hass(hass) {
       const first = !this._hass;
       this._hass = hass;
+      if (this._popup) this._popup.hub.hass = hass;
       if (!this._built) this._build();
       const cover = hass.states[this._config.entity];
       const sched = findSchedule(hass, this._config.entity);
@@ -589,6 +629,7 @@
               <div class="subtitle"></div>
             </div>
             <div class="hdr-right">
+              <div class="contact-ind"></div>
               <div class="mini-btn auto-badge hidden" data-act="panel"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>
               <div class="mini-btn panel-toggle hidden" data-act="panel"><ha-icon icon="mdi:chevron-down"></ha-icon></div>
             </div>
@@ -600,16 +641,18 @@
             <div class="btn" data-act="down"><ha-icon icon="mdi:arrow-down"></ha-icon></div>
           </div>
           <div class="bar"><div class="chip-row"></div></div>
+          <div class="hub-row hidden"><div class="btn" data-act="hub"><ha-icon icon="mdi:window-shutter-cog"></ha-icon><span class="lbl"></span></div></div>
           <div class="panel"></div>
         </div>`;
       const root = this.shadowRoot;
       this._els = {
         card: root.querySelector(".card"), icon: root.querySelector(".icon-box ha-icon"),
         title: root.querySelector(".title"), sub: root.querySelector(".subtitle"),
-        badge: root.querySelector(".auto-badge"), panelToggle: root.querySelector(".panel-toggle"),
+        badge: root.querySelector(".auto-badge"), panelToggle: root.querySelector(".panel-toggle"), contacts: root.querySelector(".contact-ind"),
         track: root.querySelector(".slider-track"), fill: root.querySelector(".slider-fill"),
         up: root.querySelector('[data-act="up"]'), down: root.querySelector('[data-act="down"]'),
         bar: root.querySelector(".bar"), chips: root.querySelector(".chip-row"), panel: root.querySelector(".panel"),
+        hubRow: root.querySelector(".hub-row"), hubLabel: root.querySelector(".hub-row .lbl"),
       };
       root.addEventListener("click", (e) => this._onClick(e));
       root.addEventListener("change", (e) => this._onChange(e));
@@ -715,12 +758,38 @@
       this._els.bar.classList.toggle("show", (this._chipEls?.length || 0) > 0);
       // Pfeil oben rechts klappt die Zeitsteuerung auf (nur mit Zeitplan)
       this._els.panelToggle.classList.toggle("hidden", !a);
+      // Taster für die Zentrale als Popup (Option „hub_button“)
+      this._els.hubRow.classList.toggle("hidden", !this._config.hub_button);
+      this._els.hubLabel.textContent = t.hub_title;
       this._els.panelToggle.classList.toggle("rot", this._panelOpen);
       // Kalender-Symbol neben dem Pfeil: blau = Automatik an, grau = aus
       this._els.badge.classList.toggle("hidden", !a);
       this._els.badge.classList.toggle("on", !!a?.automation);
       this._els.badge.style.opacity = a?.automation ? "1" : "0.45";
       this._els.badge.title = a?.automation ? t.auto_on : t.auto_off;
+
+      // Kontakte (aus den Einstellungen der Jalousie) als kleine Symbole neben der Automatik
+      const contacts = a?.contacts || [];
+      const ckey = contacts.join(",");
+      if (ckey !== this._contactKey) {
+        this._contactKey = ckey;
+        this._els.contacts.innerHTML = contacts
+          .map((c) => `<div class="mini-btn contact" data-act="contact" data-entity="${esc(c)}"></div>`)
+          .join("");
+      }
+      this._els.contacts.querySelectorAll(".contact").forEach((el) => {
+        const st = this._hass.states[el.dataset.entity];
+        const open = st?.state === "on";
+        const door = ["door", "garage_door"].includes(st?.attributes?.device_class);
+        // schlanke Linien-Symbole wie in der ezaiot-Karte (offen = Flügel schwenkt heraus)
+        const kind = (door ? "door" : "window") + (open ? "_open" : "");
+        if (el.dataset.kind !== kind) {
+          el.dataset.kind = kind;
+          el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CONTACT_SVG[kind]}</svg>`;
+        }
+        el.classList.toggle("open", open);
+        el.title = `${cleanName(st?.attributes?.friendly_name || el.dataset.entity)} – ${open ? t.contact_open : t.contact_closed}`;
+      });
 
       // aktiver Positions-Taster: der nächstgelegene, wenn die Jalousie höchstens 8 % davon steht
       // (viele Jalousien melden nicht genau die angefahrene Position zurück)
@@ -786,7 +855,7 @@
         const sun = used(kind, "sun"), lux = used(kind, "lux");
         let extra = "";
         if (sun) {
-          extra += `<div class="row"><span class="lab">${t.offset}</span>${stepper(`${kind}_offset`, (d[`${kind}_offset`] > 0 ? "+" : "") + d[`${kind}_offset`], " min", 5)}
+          extra += `<div class="row"><span class="lab">${t.offset}</span>${stepper(`${kind}_offset`, fmtOff(Number(d[`${kind}_offset`] || 0)), "", 5)}
             <span class="muted">${isOpen ? t.trig_open_sun : t.trig_close_sun}</span></div>`;
         }
         if (lux) {
@@ -853,13 +922,13 @@
 
       const week = this._config.show_week
         ? `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:calendar-week"></ha-icon>${t.week}</div>
-            ${weekHtml(weekFromProfile(d, this._hass), t)}</div>`
+            ${weekHtml(weekFromProfile(d, this._hass, a), t)}</div>`
         : "";
 
       panel.innerHTML = `
         <div class="sect">
           <div class="sect-title"><ha-icon icon="mdi:calendar-clock"></ha-icon>${t.schedule}
-            <span class="sub">${t.active_profile}: ${esc(a.active_profile)}</span></div>
+            <span class="sub">${t.active_profile}: ${esc(a.active_profile)}${a.calendar_profile ? ` (${t.from_calendar})` : ""}</span></div>
           <div class="auto-box ${a.automation ? "on" : ""}" data-act="auto">
             <div class="ab-icon"><ha-icon icon="${a.automation ? "mdi:calendar-clock" : "mdi:calendar-remove-outline"}"></ha-icon></div>
             <div class="ab-text"><div class="ab-title">${t.automation}</div>
@@ -867,6 +936,7 @@
             <div class="toggle ${a.automation ? "on" : ""}"></div>
           </div>
           ${contactsLine}
+          ${(() => { const iso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); const f = a.free_days?.[iso]; return f ? `<div class="muted" style="color:var(--pz-blue-ink)">${fmt(t.free_today, { n: esc(f), d: t.groups["d" + (a.free_day_plan ?? 6)] })}</div>` : ""; })()}
           <div class="lab-line">${t.profile}</div>
           <div class="row">
             <select data-act="profile">${names.map((n) => `<option value="${esc(n)}" ${n === this._draftName ? "selected" : ""}>${esc(n)}${a.profiles[n].period ? ` (${a.profiles[n].period.start.slice(8, 10)}.${a.profiles[n].period.start.slice(5, 7)}.–${a.profiles[n].period.end.slice(8, 10)}.${a.profiles[n].period.end.slice(5, 7)}.)` : ""}</option>`).join("")}</select>
@@ -920,6 +990,8 @@
       const t = txt(this._hass);
       switch (act) {
         case "more": this._moreInfo(); break;
+        case "contact": this._moreInfo(el.dataset.entity); break;
+        case "hub": this._openHub(); break;
         // Befehle immer normal; „Öffnet/Schließt vertauscht“ ändert nur die Anzeige
         case "up": this._hass.callService("cover", "open_cover", { entity_id: this._config.entity }); break;
         case "down": this._hass.callService("cover", "close_cover", { entity_id: this._config.entity }); break;
@@ -939,8 +1011,10 @@
           const box = el.closest(".stepper");
           const key = box.dataset.key;
           const step = Number(box.dataset.step);
-          const lim = key.endsWith("position") ? [0, 100] : key.endsWith("offset") ? [-180, 180] : [0, 100000];
-          this._draft[key] = Math.max(lim[0], Math.min(lim[1], Number(this._draft[key] || 0) + Number(el.dataset.dir) * step));
+          const lim = key.endsWith("position") ? [0, 100] : key.endsWith("offset") ? [-360, 360] : [0, 100000];
+          this._draft[key] = key.endsWith("offset")
+            ? offStep(Number(this._draft[key] || 0), Number(el.dataset.dir))
+            : Math.max(lim[0], Math.min(lim[1], Number(this._draft[key] || 0) + Number(el.dataset.dir) * step));
           this._markDirty(true);
           break;
         }
@@ -1059,8 +1133,48 @@
       else this._hass.callService("cover", pos >= 50 ? "open_cover" : "close_cover", { entity_id: this._config.entity });
     }
 
-    _moreInfo() {
-      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._config.entity } }));
+    _moreInfo(entityId) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entityId || this._config.entity } }));
+    }
+
+    /** Zentrale als Fenster über dem Dashboard (✕, Esc oder Tipp daneben schließt). */
+    _openHub() {
+      if (this._popup) return;
+      const overlay = document.createElement("div");
+      overlay.style.cssText =
+        "position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-start;justify-content:center;" +
+        "padding:max(16px,env(safe-area-inset-top)) 12px 16px;box-sizing:border-box;overflow-y:auto;" +
+        "background:rgba(0,0,0,0.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);";
+      const box = document.createElement("div");
+      box.style.cssText = "position:relative;width:100%;max-width:520px;margin:auto 0;";
+      const close = document.createElement("div");
+      close.innerHTML = '<ha-icon icon="mdi:close"></ha-icon>';
+      close.title = "Schließen";
+      close.style.cssText =
+        "position:absolute;top:-6px;right:-6px;z-index:2;width:36px;height:36px;border-radius:50%;cursor:pointer;" +
+        "display:flex;align-items:center;justify-content:center;color:#f4f4f5;background:#27272a;" +
+        "box-shadow:0 4px 12px rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.12);";
+      const hub = document.createElement("cover-control-schedule-hub-card");
+      hub.setConfig({ start_collapsed: false, card_style: this._config.card_style });
+      hub.hass = this._hass;
+      box.append(hub, close);
+      overlay.append(box);
+      const shut = () => {
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        this._popup = null;
+      };
+      const onKey = (e) => { if (e.key === "Escape") shut(); };
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) shut(); });
+      close.addEventListener("click", shut);
+      document.addEventListener("keydown", onKey);
+      document.body.append(overlay);
+      this._popup = { hub, shut };
+    }
+
+    disconnectedCallback() {
+      // Popup offen lassen, solange die Karte noch existiert; beim Verlassen der Seite schließen
+      setTimeout(() => { if (!this.isConnected && this._popup) this._popup.shut(); }, 500);
     }
   }
 
@@ -1312,11 +1426,23 @@
           body += `<div class="sect"><div class="sect-title"><ha-icon icon="mdi:clock-edit-outline"></ha-icon>${t.set_slot}<span class="sub">${t.modes[mode]}</span></div>
             <div class="grpchips">${groups.map((g) => `<div class="chip ${this._slotGroups.includes(g) ? "active" : ""}" data-act="grp" data-g="${g}"><span>${mode === "custom" ? t.days_short[Number(g.slice(1))] : t.groups[g]}</span></div>`).join("")}</div>
             ${["open", "close"].map((k) => {
+              // gespeicherter Auslöser der gewählten Tage (erste ausgewählte Jalousie), bis man ihn ändert
+              const prof = sel[0].attributes.profiles[sel[0].attributes.active_profile] || {};
               const anyLux = sel.some((s) => s.attributes.lux_sensor);
-              const opts = ["", "time", "sun", ...(anyLux ? ["lux"] : [])];
+              const opts = ["time", "sun", ...(anyLux ? ["lux"] : [])];
+              const trig = this._slotTrig?.[k] ?? (src[`${k}_trigger`] || "time");
+              const off = this._slotOff?.[k] ?? (prof[`${k}_offset`] ?? 0);
+              const field = trig === "time"
+                ? `<input type="time" data-ctl="t-${k}" value="${esc(src[k])}" style="flex:1">`
+                : trig === "sun"
+                  ? `<div class="stepper" data-hubstep="${k}"><div class="s" data-act="hub-off" data-k="${k}" data-dir="-1"><ha-icon icon="mdi:minus"></ha-icon></div>
+                      <div class="v">${fmtOff(off)}</div>
+                      <div class="s" data-act="hub-off" data-k="${k}" data-dir="1"><ha-icon icon="mdi:plus"></ha-icon></div></div>
+                     <span class="muted">${k === "open" ? t.trig_open_sun : t.trig_close_sun}</span>`
+                  : `<span class="muted">${t.lux_hub_hint}</span>`;
               return `<div class="row"><span class="lab">${k === "open" ? t.col_open_time : t.col_close_time}</span>
-                <select data-ctl="t-${k}-trig" style="flex:0 1 140px">${opts.map((o) => `<option value="${o}">${o ? t["trig_" + o] : t.unchanged}</option>`).join("")}</select>
-                <input type="time" data-ctl="t-${k}" value="${esc(src[k])}" style="flex:1"></div>`;
+                <select data-ctl="t-${k}-trig" style="flex:0 1 140px">${opts.map((o) => `<option value="${o}" ${o === trig ? "selected" : ""}>${t["trig_" + o]}</option>`).join("")}</select>
+                ${field}</div>`;
             }).join("")}
             <div class="actions"><div class="btn primary" data-act="times-set">${t.set}</div></div></div>`;
         }
@@ -1420,21 +1546,38 @@
           this._report(callWithResponse(this._hass, "copy_plan", data), t.copy);
           break;
         }
+        case "hub-off": {
+          const k = el.dataset.k;
+          const prof = this._sel()[0]?.attributes.profiles[this._sel()[0]?.attributes.active_profile] || {};
+          const cur = this._slotOff?.[k] ?? (prof[`${k}_offset`] ?? 0);
+          this._slotOff = { ...(this._slotOff || {}), [k]: offStep(cur, Number(el.dataset.dir)) };
+          this._render(true); break;
+        }
         case "grp": {
+          this._slotTrig = null;
           const g = el.dataset.g;
           if (this._slotGroups.includes(g)) { if (this._slotGroups.length > 1) this._slotGroups = this._slotGroups.filter((x) => x !== g); }
           else this._slotGroups.push(g);
           this._render(true); break;
         }
         case "times-set": {
+          const ot = q('[data-ctl="t-open-trig"]') || "time", ct = q('[data-ctl="t-close-trig"]') || "time";
           const open = q('[data-ctl="t-open"]'), close = q('[data-ctl="t-close"]');
-          const ot = q('[data-ctl="t-open-trig"]'), ct = q('[data-ctl="t-close-trig"]');
-          const data = { entity_id: ids, groups: this._slotGroups, open, close };
-          if (ot) data.open_trigger = ot;
-          if (ct) data.close_trigger = ct;
-          const lbl = (trig, time) => (trig && trig !== "time" ? t["trig_" + trig] : time);
+          const data = { entity_id: ids, groups: this._slotGroups, open_trigger: ot, close_trigger: ct };
+          if (open) data.open = open;
+          if (close) data.close = close;
+          const prof = this._sel()[0]?.attributes.profiles[this._sel()[0]?.attributes.active_profile] || {};
+          const offOf = (k) => this._slotOff?.[k] ?? (prof[`${k}_offset`] ?? 0);
+          if (ot === "sun") data.open_offset = offOf("open");
+          if (ct === "sun") data.close_offset = offOf("close");
+          const lbl = (k, trig, time) => (trig === "sun" ? `${t.trig_sun} ${fmtOff(offOf(k))}` : trig === "lux" ? t.trig_lux : time);
           this._hass.callService(DOMAIN, "set_times", data)
-            .then(() => { this._result = `${t.set_slot}: ${lbl(ot, open)} – ${lbl(ct, close)}`; this._render(true); });
+            .then(() => {
+              this._result = `${t.set_slot}: ${lbl("open", ot, open)} – ${lbl("close", ct, close)}`;
+              // danach wieder den gespeicherten Stand anzeigen
+              this._slotTrig = null; this._slotOff = null;
+              this._render(true);
+            });
           break;
         }
         default: break;
@@ -1448,6 +1591,11 @@
       if (ctl === "planof") { this._planOf = el.value; this._render(true); }
       else if (ctl === "copyto") { this._copyTo = el.value; this._render(true); }
       else if (ctl === "mode") { this._modeSel = el.value; this._slotGroups = null; this._render(true); }
+      else if (ctl === "t-open-trig" || ctl === "t-close-trig") {
+        const k = ctl === "t-open-trig" ? "open" : "close";
+        this._slotTrig = { ...(this._slotTrig || {}), [k]: el.value };
+        this._render(true);
+      }
     }
   }
 
