@@ -1,6 +1,6 @@
 /*
  * Cover Control & Schedule – Lovelace-Karten
- *   custom:cover-control-schedule-card      eine Jalousie (Prism-Look, Positions-Taster, Zeitplan)
+ *   custom:cover-control-schedule-card      eine Jalousie (Positions-Taster, Zeitplan)
  *   custom:cover-control-schedule-hub-card  Zentrale für mehrere Jalousien
  *
  * Optik angelehnt an "prism-shutter" aus dem Prism Dashboard (BangerTech, MIT License).
@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.16";
+  const VERSION = "2026.12.17";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -154,26 +154,46 @@
     door: '<path d="M6.5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 17.5 5v15.5M4 20.5h16"/><circle cx="14.6" cy="12.5" r=".6" fill="currentColor"/>',
     door_open: '<path d="M6.5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 17.5 5v15.5M4 20.5h16" opacity=".45"/><path d="M6.5 3.5 13.5 1.8v20.4l-7-1.7z" fill="currentColor" fill-opacity=".18"/><circle cx="11.6" cy="12.3" r=".6" fill="currentColor"/>',
   };
-  /** Prism hell? "prism_light" immer, "prism_auto" (Standard) wie der Hell-/Dunkelmodus von HA. */
+  /** Benutzerrechte nach dem gemeinsamen Standard: <prefix>_visible_users + <prefix>_visible_mode (only/except).
+   *  Keine Auswahl = alle. In der Editor-Vorschau sehen Admins immer alles. */
+  function canSee(cfg, hass, prefix, preview) {
+    const p = prefix ? `${prefix}_` : "";
+    const users = cfg?.[`${p}visible_users`] || [];
+    if (!users.length || !hass?.user) return true;
+    if (preview && hass.user.is_admin) return true;
+    const inList = users.includes(hass.user.id);
+    return (cfg[`${p}visible_mode`] || "only") === "except" ? !inList : inList;
+  }
+  /** Hell? "prism_light" immer, "prism_auto" (Standard) folgt dem Hell-/Dunkelmodus von Home Assistant. */
   const isLight = (style, hass) => style === "prism_light" || ((style || "prism_auto") === "prism_auto" && hass?.themes?.darkMode === false);
   const STYLE_FIELD = { name: "card_style", selector: { select: { mode: "dropdown", options: [
-    { value: "prism_auto", label: "Prism automatisch (hell/dunkel wie HA)" },
-    { value: "prism", label: "Prism dunkel" },
-    { value: "prism_light", label: "Prism hell" },
+    { value: "prism_auto", label: "Automatisch (folgt Home Assistant)" },
+    { value: "prism", label: "Dunkel" },
+    { value: "prism_light", label: "Hell" },
   ] } } };
 
   // Farben im Karten-Editor (Farbwähler, gespeichert als [r, g, b]); leer = Standard
+  // Farben im Karten-Editor: Quelle Standard (blau/weiß), Zentrale (global) oder eigene Farben
   const COLOR_FIELDS = [
+    { name: "color_mode", selector: { select: { mode: "dropdown", options: [
+      { value: "global", label: "Wie Zentrale (globale Farben)" },
+      { value: "default", label: "Standard (Symbole blau, Text weiß)" },
+      { value: "custom", label: "Eigene Farben (unten)" },
+    ] } } },
     { type: "grid", name: "", schema: [
       { name: "icon_color", selector: { color_rgb: {} } },
       { name: "text_color", selector: { color_rgb: {} } },
     ] },
   ];
   const rgb = (c) => (Array.isArray(c) && c.length === 3 ? `rgb(${c.map(Number).join(",")})` : typeof c === "string" && c ? c : null);
-  /** Symbolfarbe ersetzt das Blau (--pz-blue/-ink), Textfarbe die Schrift (--pz-text). */
-  function applyColors(el, cfg) {
-    const ic = rgb(cfg?.icon_color), tx = rgb(cfg?.text_color);
-    for (const v of ["--pz-blue", "--pz-blue-ink", "--pz-blue-2"]) ic ? el.style.setProperty(v, ic) : el.style.removeProperty(v);
+  /** Farbquelle: „custom“ = eigene Farben, „default“ = Standard, sonst (Standard) die globalen Farben der Zentrale.
+   *  Ältere Karten mit eigenen Farben, aber ohne color_mode, bleiben bei ihren Farben. */
+  function applyColors(el, cfg, hass) {
+    const mode = cfg?.color_mode || (cfg?.icon_color || cfg?.text_color ? "custom" : "global");
+    let ic = null, tx = null;
+    if (mode === "custom") { ic = rgb(cfg.icon_color); tx = rgb(cfg.text_color); }
+    else if (mode === "global") { const a = findHub(hass)?.attributes || {}; ic = rgb(a.icon_color); tx = rgb(a.text_color); }
+    for (const v of ["--pz-blue", "--pz-blue-ink", "--pz-blue-2", "--pz-icon"]) ic ? el.style.setProperty(v, ic) : el.style.removeProperty(v);
     tx ? el.style.setProperty("--pz-text", tx) : el.style.removeProperty("--pz-text");
   }
 
@@ -202,7 +222,7 @@
     }
   }
 
-  // Grundlook wie die ezaiot-Karte im Prism-Design (Glas-Look mit Neumorphismus):
+  // Grundlook wie die ezaiot-Karte (Glas-Look mit Neumorphismus):
   // erhabene Flächen (--pz-surface/--pz-raised), eingelassene Bereiche (--pz-inset),
   // aktive Taster eingedrückt mit leuchtendem Symbol und farbigem Ring. Hell/dunkel über .light.
   const PRISM_CSS = `
@@ -212,6 +232,7 @@
       --pz-blue: #38bdf8;
       --pz-blue-2: #0ea5e9;
       --pz-blue-ink: var(--pz-blue);
+      --pz-icon: var(--pz-blue-ink);
       --pz-green: #4ade80;
       --pz-red: #f87171;
       --pz-amber: #fbbf24;
@@ -265,8 +286,8 @@
     }
     .card.is-open .icon-box ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-blue) 80%, transparent)); }
     .info { display: flex; flex-direction: column; justify-content: center; min-height: 44px; flex: 1; min-width: 0; cursor: pointer; }
-    .title { font-size: 1.05rem; font-weight: 600; color: var(--pz-text); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .subtitle { font-size: 0.78rem; color: var(--pz-muted); margin-top: 3px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .title { font-size: 1.2rem; font-weight: 600; color: var(--pz-text); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subtitle { font-size: 0.9rem; color: var(--pz-muted); margin-top: 3px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .hdr-right { display: flex; gap: 8px; align-items: center; }
     .mini-btn {
       width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -306,7 +327,7 @@
     .btn {
       height: 46px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
       color: var(--pz-muted); background: var(--pz-surface); box-shadow: var(--pz-raised); cursor: pointer;
-      font-size: 0.85rem; font-weight: 500; border: none;
+      font-size: 0.95rem; font-weight: 500; border: none;
       transition: color .2s, box-shadow .2s, background .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     }
     @media (hover: hover) { .btn:hover:not(.active):not([disabled]) { color: var(--pz-text); } }
@@ -317,6 +338,11 @@
       box-shadow: var(--pz-inset), 0 0 0 1.5px color-mix(in srgb, var(--pz-c) 60%, transparent);
     }
     .btn.active ha-icon { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pz-c) 80%, transparent)); }
+    /* Symbole der Taster in der Symbolfarbe (Standard blau) */
+    .btn:not(.primary) ha-icon, .chip ha-icon, .mini-btn ha-icon { color: var(--pz-icon); }
+    .btn.active ha-icon { color: var(--pz-c); }
+    .auto-badge:not(.on) ha-icon { color: var(--pz-muted); }
+    .auto-badge.locked { cursor: default; pointer-events: none; }
     .btn.primary {
       color: #fff; background: linear-gradient(135deg, #38bdf8, #0ea5e9);
       box-shadow: 0 6px 16px -4px rgba(14, 165, 233, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -335,7 +361,7 @@
       min-height: 38px; padding: 6px 4px; border-radius: 12px; box-sizing: border-box; cursor: pointer;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
       color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised);
-      font-size: 0.75rem; font-weight: 500; border: 1.5px solid transparent;
+      font-size: 0.88rem; font-weight: 500; border: 1.5px solid transparent;
       transition: color .2s, box-shadow .2s, border-color .2s; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     }
     .chip ha-icon { --mdc-icon-size: 16px; }
@@ -363,19 +389,19 @@
     .sect::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
       background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.55), transparent); }
     .sect:first-child { margin-top: 0; }
-    .sect-title { display: flex; align-items: center; gap: 8px; color: var(--pz-text); font-weight: 600; font-size: 1rem; margin-bottom: 10px; }
+    .sect-title { display: flex; align-items: center; gap: 8px; color: var(--pz-text); font-weight: 600; font-size: 1.12rem; margin-bottom: 10px; }
     .sect-title ha-icon { color: var(--pz-blue-ink); filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.6)); }
-    .sect-title .sub { margin-left: auto; color: var(--pz-muted); font-weight: 400; font-size: 0.78rem; }
+    .sect-title .sub { margin-left: auto; color: var(--pz-muted); font-weight: 400; font-size: 0.9rem; }
     .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-    .row .lab { color: var(--pz-muted); font-size: 0.82rem; min-width: 84px; }
+    .row .lab { color: var(--pz-muted); font-size: 0.95rem; min-width: 96px; }
     .grow { flex: 1; min-width: 0; }
-    .muted { color: var(--pz-muted); font-size: 0.75rem; line-height: 1.35; }
+    .muted { color: var(--pz-muted); font-size: 0.86rem; line-height: 1.4; }
     .warn { color: var(--pz-amber); }
-    .lab-line { color: var(--pz-muted); font-size: 0.75rem; margin: 6px 0 -2px; }
+    .lab-line { color: var(--pz-muted); font-size: 0.86rem; margin: 6px 0 -2px; }
     select, input[type=time], input[type=text], input[type=date] {
       border: none; border-radius: 12px; padding: 8px 10px; min-height: 38px; box-sizing: border-box; max-width: 100%;
       background: var(--pz-inset-bg); box-shadow: var(--pz-inset); color: var(--pz-text);
-      font-size: 0.85rem; font-family: inherit; color-scheme: dark;
+      font-size: 0.98rem; font-family: inherit; color-scheme: dark;
     }
     .card.light select, .card.light input { color-scheme: light; }
     select { flex: 1; min-width: 0; }
@@ -391,10 +417,10 @@
     .auto-box.on .ab-icon { color: var(--pz-blue-ink); }
     .auto-box.on .ab-icon ha-icon { filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.7)); }
     .auto-box .ab-text { flex: 1; min-width: 0; }
-    .auto-box .ab-title { font-weight: 600; font-size: 0.9rem; color: var(--pz-text); }
+    .auto-box .ab-title { font-weight: 600; font-size: 1.02rem; color: var(--pz-text); }
 
     .stepper { display: flex; align-items: center; gap: 6px; }
-    .stepper .v { min-width: 64px; text-align: center; font-size: 0.85rem; color: var(--pz-blue-ink); font-weight: 500; }
+    .stepper .v { min-width: 72px; text-align: center; font-size: 0.98rem; color: var(--pz-blue-ink); font-weight: 500; }
     .stepper .s { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
       color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised); }
     .stepper .s:active { box-shadow: var(--pz-inset); }
@@ -402,8 +428,8 @@
 
     .times { display: grid; grid-template-columns: minmax(78px, auto) 1fr 1fr; gap: 8px 10px; align-items: center;
       padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
-    .times .h { color: var(--pz-muted); font-size: 0.72rem; text-align: center; }
-    .times .g { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--pz-text); font-size: 0.75rem; text-align: center; }
+    .times .h { color: var(--pz-muted); font-size: 0.85rem; text-align: center; }
+    .times .g { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--pz-text); font-size: 0.88rem; text-align: center; }
     .times .g ha-icon { --mdc-icon-size: 20px; color: var(--pz-blue-ink); }
     .times input, .times .est { background: var(--pz-surface); box-shadow: var(--pz-raised); }
     .cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -414,7 +440,7 @@
     .cell .trig ha-icon { --mdc-icon-size: 17px; }
     .cell .trig.sun { color: var(--pz-amber); } .cell .trig.lux { color: var(--pz-green); }
     .cell .est { flex: 1; min-height: 38px; display: flex; align-items: center; padding: 0 10px; border-radius: 12px; box-sizing: border-box;
-      font-size: 0.82rem; color: var(--pz-text); white-space: nowrap; overflow: hidden; }
+      font-size: 0.95rem; color: var(--pz-text); white-space: nowrap; overflow: hidden; }
 
     .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
     .actions .btn { padding: 0 16px; height: 42px; border-radius: 14px; }
@@ -422,12 +448,12 @@
     .inline-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
     .inline-form input { flex: 1; min-width: 120px; }
     .inline-form .btn { height: 38px; border-radius: 12px; }
-    .pill { font-size: 0.72rem; color: var(--pz-muted); white-space: nowrap; }
+    .pill { font-size: 0.82rem; color: var(--pz-muted); white-space: nowrap; }
 
     /* Wochenübersicht: eingelassener Rahmen, Vergangenes dezent abgedunkelt, Uhrzeit-Schildchen */
-    .week { display: grid; grid-template-columns: 38px 1fr; gap: 4px 6px; align-items: center; font-size: 0.68rem;
+    .week { display: grid; grid-template-columns: 38px 1fr; gap: 4px 6px; align-items: center; font-size: 0.8rem;
       padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
-    .week .d { color: var(--pz-muted); }
+    .week .d { color: var(--pz-text); font-weight: 600; }
     .week .d.today { color: var(--pz-blue-ink); font-weight: 700; }
     .week .d.free { color: var(--pz-amber); display: flex; align-items: center; gap: 2px; }
     .week .d.free ha-icon { --mdc-icon-size: 15px; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--pz-amber) 70%, transparent)); }
@@ -436,13 +462,16 @@
     .special .it ha-icon { --mdc-icon-size: 17px; color: var(--pz-amber); }
     .special .it .dt { color: var(--pz-muted); min-width: 86px; }
     .special .it .pf { margin-left: auto; color: var(--pz-blue-ink); white-space: nowrap; }
-    .week .track { position: relative; height: 18px; border-radius: 6px; overflow: hidden; background: var(--pz-inset-bg); }
-    .week .o { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(14, 165, 233, 0.75), rgba(56, 189, 248, 0.9));
-      display: flex; align-items: center; justify-content: center; color: #fff; white-space: nowrap; overflow: hidden; font-weight: 600; }
+    /* wie die ezaiot-Wochenübersicht: zu = schiefergrau, offen = hellgelb mit dunkler Schrift, heute umrandet */
+    .week .track { position: relative; height: 22px; border-radius: 4px; overflow: hidden; background: #64748b; }
+    .week .track.today { outline: 1.5px solid var(--pz-blue-2); outline-offset: 1px; }
+    .week .o { position: absolute; top: 0; bottom: 0; background: linear-gradient(180deg, #fef08a, #fde047); border-left: 1px solid rgba(0,0,0,.25); border-right: 1px solid rgba(0,0,0,.25);
+      display: flex; align-items: center; justify-content: center; color: #111; white-space: nowrap; overflow: hidden; font-weight: 700; }
     .week .w { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(251, 191, 36, 0.4) 0 3px, transparent 3px 6px); }
     .week .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pz-amber); z-index: 2; }
-    .week .past { position: absolute; top: 0; bottom: 0; left: 0; background: var(--pz-past); z-index: 1; }
-    .week .scale { position: relative; height: 18px; color: var(--pz-muted); font-size: 0.62rem; }
+    .week .past { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1;
+      background: repeating-linear-gradient(135deg, rgba(15, 23, 42, 0.55) 0 3px, rgba(15, 23, 42, 0.25) 3px 6px); }
+    .week .scale { position: relative; height: 20px; color: var(--pz-muted); font-size: 0.75rem; }
     .week .scale span { position: absolute; top: 3px; transform: translateX(-50%); }
     .week .scale span:first-child { transform: none; }
     .week .scale span:nth-child(5) { transform: translateX(-100%); }
@@ -483,7 +512,7 @@
       if (i < todayIdx) inner += `<div class="past" style="width:100%"></div>`;
       if (i === todayIdx) inner += `<div class="past" style="width:${nowPct}%"></div><div class="now" style="left:${nowPct}%"></div>`;
       const tip = d.free ? esc(d.free.name + (d.free.profile ? ` → ${d.free.profile}` : "")) : "";
-      html += `<div class="d ${i === todayIdx ? "today" : ""} ${d.free ? "free" : ""}" ${d.free ? `title="${tip}"` : ""}>${t.days_short[i]}${d.free ? `<ha-icon icon="${esc(d.free.icon || "mdi:calendar-star")}"></ha-icon>` : ""}</div><div class="track">${inner}</div>`;
+      html += `<div class="d ${i === todayIdx ? "today" : ""} ${d.free ? "free" : ""}" ${d.free ? `title="${tip}"` : ""}>${t.days_short[i]}${d.free ? `<ha-icon icon="${esc(d.free.icon || "mdi:calendar-star")}"></ha-icon>` : ""}</div><div class="track ${i === todayIdx ? "today" : ""}">${inner}</div>`;
     });
     return html + `</div>`;
   }
@@ -629,7 +658,7 @@
           },
         ],
         computeLabel: (s) => ({
-          entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design", icon_color: "Farbe Symbole (Standard blau)", text_color: "Farbe Text (Standard weiß)",
+          entity: "Jalousie / Cover", name: "Name", icon: "Icon", card_style: "Design", color_mode: "Farben", icon_color: "Eigene Farbe Symbole", text_color: "Eigene Farbe Text",
           hide_slider: "Positionslinie ausblenden", show_presets: "Positions-Taster anzeigen",
           show_week: "Wochenübersicht im Zeitplan", show_next: "Nächste Fahrt im Untertitel", invert: "Öffnet/Schließt vertauscht (ohne Zeitplan)", hub_button: "Taster Zentrale (Popup)",
         }[s.name]),
@@ -772,7 +801,7 @@
       if (this._els.icon.getAttribute("icon") !== icon) this._els.icon.setAttribute("icon", icon);
       this._els.card.classList.toggle("is-open", pos > 0);
       this._els.card.classList.toggle("light", isLight(this._config.card_style, this._hass));
-      applyColors(this._els.card, this._config);
+      applyColors(this._els.card, this._config, this._hass);
 
       let status;
       if (!cover || state === "unavailable") status = t.unavailable;
@@ -807,7 +836,11 @@
       // Positions-Taster: laut Einstellung immer oder nie
       this._els.bar.classList.toggle("show", (this._chipEls?.length || 0) > 0);
       // Pfeil oben rechts klappt die Zeitsteuerung auf (nur mit Zeitplan)
-      this._els.panelToggle.classList.toggle("hidden", !a);
+      // Benutzerrechte (Wer sieht es): ohne Berechtigung kein Aufklappen, Kalender-Symbol nur Anzeige
+      const mayOpen = canSee(this._config, this._hass, "schedule", this.preview);
+      if (!mayOpen && this._panelOpen) { this._panelOpen = false; this._els.panel.classList.remove("show"); }
+      this._els.panelToggle.classList.toggle("hidden", !a || !mayOpen);
+      this._els.badge.classList.toggle("locked", !mayOpen);
       // Taster für die Zentrale als Popup (Option „hub_button“)
       // nur bei aufgeklappter Zeitsteuerung
       this._els.hubRow.classList.toggle("hidden", !this._config.hub_button || !this._panelOpen);
@@ -924,7 +957,15 @@
         const endT = evT.window ? evT.window[1] : evT.at;
         const nowM = new Date().getHours() * 60 + new Date().getMinutes();
         const past = a.done?.[kind] || toMin(endT) <= nowM;
-        const today = past && a.tomorrow ? (isOpen ? a.tomorrow.open : a.tomorrow.close) : evT;
+        let today = past && a.tomorrow ? (isOpen ? a.tomorrow.open : a.tomorrow.close) : evT;
+        // Vorschau aus dem bearbeiteten Profil (Versatz, Zeiten …), solange es das gültige Profil ist
+        if (this._draftName === a.active_profile) {
+          const day = new Date(); day.setHours(12, 0, 0, 0);
+          if (past && a.tomorrow) day.setDate(day.getDate() + 1);
+          const wd = (day.getDay() + 6) % 7;
+          const cellNow = d.times[groupFor(d.mode, wd)];
+          if (cellNow) { const pl = cellPlan(d, cellNow, kind, this._hass, day); today = { at: pl.at, window: pl.window }; }
+        }
         const dayLbl = past && a.tomorrow ? t.tomorrow_cap : t.today;
         return `
           <div class="sect">
@@ -1076,6 +1117,7 @@
         case "stop": this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity }); break;
         case "preset": this._setPosition(Number(el.dataset.pos)); break;
         case "panel":
+          if (!canSee(this._config, this._hass, "schedule", this.preview)) break;
           this._panelOpen = !this._panelOpen;
           this._els.panel.classList.toggle("show", this._panelOpen);
           if (this._panelOpen) this._renderPanel(true);
@@ -1239,7 +1281,7 @@
         "display:flex;align-items:center;justify-content:center;color:#f4f4f5;background:#27272a;" +
         "box-shadow:0 4px 12px rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.12);";
       const hub = document.createElement("cover-control-schedule-hub-card");
-      hub.setConfig({ start_collapsed: false, popup: true, card_style: this._config.card_style, icon_color: this._config.icon_color, text_color: this._config.text_color });
+      hub.setConfig({ start_collapsed: false, popup: true, card_style: this._config.card_style, color_mode: this._config.color_mode, icon_color: this._config.icon_color, text_color: this._config.text_color });
       hub.hass = this._hass;
       box.append(hub);
       hub.addEventListener("ccs-close-popup", () => shut());
@@ -1351,18 +1393,18 @@
         this.shadowRoot.innerHTML = `<style>${PRISM_CSS}
           .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
           .cv { text-align: left; align-items: flex-start; padding: 8px 10px; min-height: 48px; }
-          .cv .n { font-size: 0.82rem; color: var(--pz-text); display: flex; gap: 6px; align-items: center; width: 100%; }
+          .cv .n { font-size: 0.95rem; color: var(--pz-text); display: flex; gap: 6px; align-items: center; width: 100%; }
           .cv .n span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          .cv .s { font-size: 0.7rem; color: var(--pz-muted); font-weight: 500; }
+          .cv .s { font-size: 0.82rem; color: var(--pz-muted); font-weight: 500; }
           .cv.sel { background: var(--pz-inset-bg); box-shadow: var(--pz-inset), 0 0 0 1.5px color-mix(in srgb, var(--pz-green) 60%, transparent); }
           .cv.sel .n ha-icon.ck { color: var(--pz-green); }
-          .prof { justify-content: space-between; flex-direction: row; padding: 8px 12px; min-height: 40px; font-size: 0.85rem; }
-          .prof .c { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+          .prof { justify-content: space-between; flex-direction: row; padding: 8px 12px; min-height: 44px; font-size: 0.98rem; }
+          .prof .c { font-size: 0.82rem; padding: 2px 8px; border-radius: 10px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
           .prof.all { color: #fff; background: linear-gradient(135deg, rgba(56, 189, 248, 0.42), rgba(14, 165, 233, 0.22)); box-shadow: 0 0 14px rgba(56, 189, 248, 0.3); }
           .card.light .prof.all { color: #0c4a6e; }
           .prof.some { box-shadow: var(--pz-raised), inset 4px 0 0 var(--pz-blue-ink); }
           .list { display: grid; gap: 8px; }
-          .result { margin-top: 10px; color: var(--pz-blue-ink); font-size: 0.78rem; }
+          .result { margin-top: 10px; color: var(--pz-blue-ink); font-size: 0.9rem; }
           .grpchips { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; flex: 1; }
           .confirm-wrap { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
           .confirm { width: 100%; max-width: 420px; padding: 16px; border-radius: 22px; color: var(--pz-text); border: 1px solid var(--pz-ring);
@@ -1380,7 +1422,7 @@
         this._root.addEventListener("contextmenu", (e) => { if (e.composedPath().some((n) => n.dataset?.prof)) e.preventDefault(); });
       }
       this._root.classList.toggle("light", isLight(this._config.card_style, this._hass));
-      applyColors(this._root, this._config);
+      applyColors(this._root, this._config, this._hass);
       const focused = this.shadowRoot.activeElement;
       if (!force && focused && ["INPUT", "SELECT"].includes(focused.tagName)) return;
 
@@ -1807,6 +1849,7 @@
         schema: [
           { name: "title", selector: { text: {} } },
           { name: "entities", required: true, selector: { entity: { domain: "cover", multiple: true, reorder: true } } },
+          { name: "icon", selector: { icon: {} } },
           STYLE_FIELD,
           ...COLOR_FIELDS,
           {
@@ -1819,8 +1862,8 @@
           },
         ],
         computeLabel: (s) => ({
-          title: "Titel (optional)", entities: "Jalousien (Reihenfolge = Anzeige in der Leiste)", card_style: "Design",
-          icon_color: "Farbe Symbole (Standard blau)", text_color: "Farbe Text (Standard weiß)",
+          title: "Titel (optional)", entities: "Jalousien (Reihenfolge = Anzeige in der Leiste)", icon: "Icon", card_style: "Design",
+          color_mode: "Farben", icon_color: "Eigene Farbe Symbole", text_color: "Eigene Farbe Text",
           show_bar: "Übersicht der Jalousien (ausklappbar)", bar_open: "Übersicht beim ersten Laden aufgeklappt", show_presets: "Positions-Taster anzeigen", hide_slider: "Positionslinie ausblenden",
         }[s.name]),
       };
@@ -1855,22 +1898,24 @@
     _build() {
       this._built = true;
       this.shadowRoot.innerHTML = `<style>${PRISM_CSS}
-          .ghead { display: flex; align-items: center; gap: 10px; margin: 0 0 12px 4px; min-height: 34px; }
-          .gtitle { flex: 1; font-size: 1.05rem; font-weight: 600; color: var(--pz-text); }
           .gbar { display: flex; flex-wrap: wrap; justify-content: space-evenly; gap: 10px 6px; padding: 12px 8px 10px;
             margin-bottom: 14px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
           .gi { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 60px; max-width: 92px; cursor: pointer; }
-          .gi .ring { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
-            font-size: 0.72rem; font-weight: 600; color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised);
+          .gi .ring { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+            font-size: 0.82rem; font-weight: 600; color: var(--pz-text); background: var(--pz-surface); box-shadow: var(--pz-raised);
             border: 1.5px solid transparent; transition: box-shadow .2s, color .2s, border-color .2s; }
           .gi.open .ring { color: var(--pz-blue-ink); background: var(--pz-inset-bg); box-shadow: var(--pz-inset);
             border-color: color-mix(in srgb, var(--pz-blue) 60%, transparent); text-shadow: 0 0 6px color-mix(in srgb, var(--pz-blue) 70%, transparent); }
           .gi.moving .ring { animation: ccs-pulse 1.2s ease-in-out infinite; }
           @keyframes ccs-pulse { 50% { box-shadow: var(--pz-raised), 0 0 0 3px color-mix(in srgb, var(--pz-blue) 35%, transparent); } }
-          .gi .nm { font-size: 11px; color: var(--pz-muted); text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .gi .nm { font-size: 12.5px; color: var(--pz-muted); text-align: center; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         </style>
         <div class="card">
-          <div class="ghead"><div class="gtitle"></div><div class="mini-btn gbar-btn" data-act="toggle-bar"><ha-icon icon="mdi:chevron-down"></ha-icon></div></div>
+          <div class="header ghead">
+            <div class="icon-box" data-act="toggle-bar"><ha-icon icon="mdi:window-shutter-settings"></ha-icon></div>
+            <div class="info" data-act="toggle-bar"><div class="title gtitle"></div><div class="subtitle gsub"></div></div>
+            <div class="hdr-right"><div class="mini-btn gbar-btn" data-act="toggle-bar"><ha-icon icon="mdi:chevron-down"></ha-icon></div></div>
+          </div>
           <div class="gbar"></div>
           <div class="slider-track"><div class="slider-fill"></div></div>
           <div class="controls">
@@ -1882,7 +1927,7 @@
         </div>`;
       const r = this.shadowRoot;
       this._els = {
-        card: r.querySelector(".card"), head: r.querySelector(".ghead"), titleText: r.querySelector(".gtitle"), barBtn: r.querySelector(".gbar-btn"), gbar: r.querySelector(".gbar"),
+        card: r.querySelector(".card"), head: r.querySelector(".ghead"), titleText: r.querySelector(".gtitle"), sub: r.querySelector(".gsub"), icon: r.querySelector(".ghead .icon-box ha-icon"), barBtn: r.querySelector(".gbar-btn"), gbar: r.querySelector(".gbar"),
         track: r.querySelector(".slider-track"), fill: r.querySelector(".slider-fill"),
         up: r.querySelector('[data-act="open_cover"]'), down: r.querySelector('[data-act="close_cover"]'),
         bar: r.querySelector(".bar"), chips: r.querySelector(".chip-row"),
@@ -1947,11 +1992,12 @@
       if (!this._els || !this._hass) return;
       const c = this._config;
       this._els.card.classList.toggle("light", isLight(c.card_style, this._hass));
-      applyColors(this._els.card, c);
+      applyColors(this._els.card, c, this._hass);
       // Kopfzeile: Titel und Pfeil zum Auf-/Zuklappen der Übersicht
       const showBar = c.show_bar !== false;
-      this._els.titleText.textContent = c.title || "";
-      this._els.head.classList.toggle("hidden", !c.title && !showBar);
+      this._els.titleText.textContent = c.title || "Jalousien";
+      const gIcon = c.icon || "mdi:window-shutter-settings";
+      if (this._els.icon.getAttribute("icon") !== gIcon) this._els.icon.setAttribute("icon", gIcon);
       this._els.barBtn.classList.toggle("hidden", !showBar);
       this._els.barBtn.classList.toggle("rot", this._barOpen);
       this._els.gbar.classList.toggle("hidden", !showBar || !this._barOpen);
@@ -1974,6 +2020,11 @@
       // Balken = Durchschnitt aller Jalousien
       const avg = positions.length ? Math.round(positions.reduce((a, b) => a + b, 0) / positions.length) : 0;
       if (!this._dragging) this._els.fill.style.width = `${avg}%`;
+      // Untertitel wie bei der Jalousie-Karte: Anzahl und Zustand
+      const n = positions.length;
+      const stateTxt = opening ? "Öffnet" : closing ? "Schließt" : avg <= 0 ? "Geschlossen" : avg >= 100 ? "Offen" : `Offen ${avg} %`;
+      this._els.sub.textContent = `${n} ${n === 1 ? "Jalousie" : "Jalousien"} · ${stateTxt}`;
+      this._els.card.classList.toggle("is-open", avg > 0);
       this._els.up.classList.toggle("active", opening);
       this._els.down.classList.toggle("active", closing);
       this._els.bar.classList.toggle("show", (this._chipEls?.length || 0) > 0);
@@ -1983,13 +2034,114 @@
     }
   }
 
+  // ------------------------------------------------------------ Karten-Editor (alle Karten)
+  // Zeigt die Standardfarben im Farbwähler und – bei der Jalousie-Karte – die Benutzerrechte
+  // „Zeitplan – Wer sieht es“ nach dem gemeinsamen Standard (schedule_visible_users / _mode).
+  // Dienst-Konten (wie in den Glass Cards) gehören nicht in die Benutzerliste
+  const SERVICE_NAMES = /^(claude|mqtt|mqtt[-_ ]?user|node[-_ ]?red|esphome|zigbee2mqtt|music assistant|home assistant.*)$/i;
+  const DEFAULT_ICON_RGB = [56, 189, 248];
+  const DEFAULT_TEXT_RGB = [255, 255, 255];
+  class CcsCardEditor extends HTMLElement {
+    setConfig(config) { this._config = { ...config }; this._render(); }
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._users && hass?.user?.is_admin && this._card?.PERMS) {
+        this._users = [];
+        hass.callWS({ type: "config/auth/list" }).then((list) => {
+          this._users = list.filter((u) => !u.system_generated && u.is_active !== false && !SERVICE_NAMES.test(u.name || ""))
+            .map((u) => ({ value: u.id, label: u.name })).sort((a, b) => a.label.localeCompare(b.label));
+          this._render();
+        }).catch(() => {});
+      }
+      if (this._form) this._form.hass = hass; else this._render();
+    }
+    /** Farben, die gerade gelten (für die Anzeige im Farbwähler). */
+    _shownColors() {
+      const c = this._config || {};
+      const hub = findHub(this._hass)?.attributes || {};
+      const global = (c.color_mode || "global") === "global";
+      return {
+        icon_color: c.icon_color || (global && hub.icon_color) || DEFAULT_ICON_RGB,
+        text_color: c.text_color || (global && hub.text_color) || DEFAULT_TEXT_RGB,
+      };
+    }
+    _schema() {
+      const base = this._card.getConfigForm();
+      const schema = [...base.schema];
+      const perm = this._card.PERMS;
+      if (perm && this._users?.length) {
+        const p = perm.prefix;
+        const sel = this._config[`${p}_visible_users`] || [];
+        schema.push({ type: "expandable", name: "", flatten: true, title: perm.title, icon: "mdi:account-lock-outline", schema: [
+          ...(sel.length ? [{ name: `${p}_visible_mode`, selector: { select: { mode: "dropdown", options: [
+            { value: "only", label: "Nur ausgewählte Benutzer" },
+            { value: "except", label: "Alle außer ausgewählten Benutzern" },
+          ] } } }] : []),
+          { name: `${p}_visible_users`, selector: { select: { multiple: true, mode: "list", options: this._users } } },
+        ] });
+      }
+      return { base, schema };
+    }
+    _render() {
+      if (!this._card || !this._config || !this._hass) return;
+      const { base, schema } = this._schema();
+      const perm = this._card.PERMS;
+      const p = perm?.prefix;
+      if (!this._form) {
+        this._form = document.createElement("ha-form");
+        this._form.addEventListener("value-changed", (ev) => this._changed(ev.detail.value));
+        this.appendChild(this._form);
+      }
+      this._form.hass = this._hass;
+      this._form.schema = schema;
+      this._form.data = { ...this._config, ...this._shownColors() };
+      this._form.computeLabel = (s) => ({
+        [`${p}_visible_mode`]: "Wer sieht es", [`${p}_visible_users`]: "Benutzer",
+      }[s.name] || base.computeLabel(s));
+      this._form.computeHelper = (s) => {
+        if (s.name === `${p}_visible_users`) {
+          const n = (this._config[`${p}_visible_users`] || []).length, all = this._users?.length || 0;
+          const mode = this._config[`${p}_visible_mode`] || "only";
+          const seen = !n ? all : mode === "except" ? all - n : n;
+          return `Sichtbar für ${seen} von ${all} Benutzern. Keine Auswahl = alle Benutzer.`;
+        }
+        if (s.name === "color_mode") return "Ein Farbwähler zeigt die Farbe, die gerade gilt. Wer eine Farbe ändert, stellt auf „Eigene Farben“.";
+        return undefined;
+      };
+    }
+    _changed(value) {
+      const cfg = { ...value };
+      const shown = this._shownColors();
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      // Farbwähler geändert: eigene Farben; unverändert angezeigte Standardfarben nicht speichern
+      const picked = ["icon_color", "text_color"].some((k) => cfg[k] && !same(cfg[k], shown[k]));
+      if (picked) { cfg.color_mode = "custom"; for (const k of ["icon_color", "text_color"]) cfg[k] = cfg[k] || shown[k]; }
+      else for (const k of ["icon_color", "text_color"]) if (!this._config[k]) delete cfg[k];
+      if (cfg.color_mode && cfg.color_mode !== "custom") { delete cfg.icon_color; delete cfg.text_color; }
+      const p = this._card.PERMS?.prefix;
+      if (p) {
+        if (!(cfg[`${p}_visible_users`] || []).length) { delete cfg[`${p}_visible_users`]; delete cfg[`${p}_visible_mode`]; }
+        else if (!cfg[`${p}_visible_mode`]) cfg[`${p}_visible_mode`] = "only";
+      }
+      this._config = cfg;
+      this._render();
+      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: cfg }, bubbles: true, composed: true }));
+    }
+  }
+  if (!customElements.get("cover-control-card-editor")) customElements.define("cover-control-card-editor", CcsCardEditor);
+  const ccsEditor = (card) => { const el = document.createElement("cover-control-card-editor"); el._card = card; return el; };
+  CoverControlScheduleCard.PERMS = { prefix: "schedule", title: "Zeitplan – Wer sieht es (Aufklappen)" };
+  CoverControlScheduleCard.getConfigElement = () => ccsEditor(CoverControlScheduleCard);
+  CoverControlScheduleHubCard.getConfigElement = () => ccsEditor(CoverControlScheduleHubCard);
+  CoverControlGroupCard.getConfigElement = () => ccsEditor(CoverControlGroupCard);
+
   if (!customElements.get("cover-control-schedule-card")) customElements.define("cover-control-schedule-card", CoverControlScheduleCard);
   if (!customElements.get("cover-control-schedule-hub-card")) customElements.define("cover-control-schedule-hub-card", CoverControlScheduleHubCard);
   if (!customElements.get("cover-control-group-card")) customElements.define("cover-control-group-card", CoverControlGroupCard);
   window.customCards = window.customCards || [];
   window.customCards.push(
     { type: "cover-control-schedule-card", name: "Cover Control & Schedule", preview: true,
-      description: "Jalousie im Prism-Look mit Positions-Tastern, Automatik und Zeitplan" },
+      description: "Jalousie mit Positions-Tastern, Automatik und Zeitplan" },
     { type: "cover-control-schedule-hub-card", name: "Cover Control & Schedule – Zentrale", preview: false,
       description: "Mehrere Jalousien auf einmal: Automatik, Profile, Wochenplan, Zeiten" },
     { type: "cover-control-group-card", name: "Cover Control – Jalousien-Gruppe", preview: true,

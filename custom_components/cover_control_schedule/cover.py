@@ -12,24 +12,46 @@ from homeassistant.components.cover import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_CLOSING, STATE_OPENING, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import CONF_KIND, KIND_HUB
+from .const import CONF_GROUPS, CONF_KIND, DOMAIN, HUB_UNIQUE_ID, KIND_HUB
+from .coordinator import normalize_groups
 from .entity import HubEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    if entry.data.get(CONF_KIND) == KIND_HUB:
-        async_add_entities([AllCoversEntity(hass, entry, "all_covers")])
+    if entry.data.get(CONF_KIND) != KIND_HUB:
+        return
+    groups = normalize_groups(entry.options.get(CONF_GROUPS))
+    _remove_old_groups(hass, entry, {f"{HUB_UNIQUE_ID}_group_{g['key']}" for g in groups})
+    async_add_entities(
+        [AllCoversEntity(hass, entry, "all_covers")] + [GroupCoverEntity(hass, entry, g) for g in groups]
+    )
+
+
+def _remove_old_groups(hass: HomeAssistant, entry: ConfigEntry, keep: set[str]) -> None:
+    """Gelöschte oder umbenannte Gruppen samt Gerät entfernen."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    prefix = f"{HUB_UNIQUE_ID}_group_"
+    for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if ent.platform == DOMAIN and ent.domain == "cover" and ent.unique_id.startswith(prefix) and ent.unique_id not in keep:
+            ent_reg.async_remove(ent.entity_id)
+    for dev in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        ids = {i for d, i in dev.identifiers if d == DOMAIN}
+        if any(i.startswith(prefix) for i in ids) and not ids & keep:
+            dev_reg.async_remove_device(dev.id)
 
 
 class AllCoversEntity(HubEntity, CoverEntity):
     """Alle Jalousien mit Zeitplan: auf, zu, stopp und Position; meldet den Durchschnitt."""
 
-    # eigener, kurzer Name (ohne Gerätenamen davor), damit Alexa ihn gut versteht
-    _attr_has_entity_name = False
-    _attr_name = "Alle Jalousien (Zentrale)"
+    # eigenes, einfaches Gerät „Alle Jalousien“; die Entität trägt
+    # den Gerätenamen, damit Alexa & Co. sie kurz „Alle Jalousien“ nennen
+    _attr_name = None
     _attr_device_class = CoverDeviceClass.SHUTTER
     _attr_supported_features = (
         CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP | CoverEntityFeature.SET_POSITION
@@ -38,9 +60,15 @@ class AllCoversEntity(HubEntity, CoverEntity):
     def __init__(self, hass, entry, key: str) -> None:
         super().__init__(hass, entry, key)
         self._unsub_members = None
-        # kein Übersetzungsname und kein Gerätename davor: der Name bleibt „Alle Jalousien (Zentrale)“
         self._attr_translation_key = None
-        self._attr_has_entity_name = False
+        german = (hass.config.language or "").startswith("de")
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{HUB_UNIQUE_ID}_{key}")},
+            name="Alle Jalousien" if german else "All covers",
+            manufacturer="Cover Control & Schedule",
+            model="Alle Jalousien" if german else "All covers",
+            entry_type=DeviceEntryType.SERVICE,
+        )
 
     def _members(self) -> list[str]:
         from . import coordinators  # noqa: PLC0415
@@ -125,3 +153,22 @@ class AllCoversEntity(HubEntity, CoverEntity):
 
     async def async_set_cover_position(self, **kwargs: Any) -> None:
         await self._call("set_cover_position", {"position": kwargs[ATTR_POSITION]})
+
+
+class GroupCoverEntity(AllCoversEntity):
+    """Jalousie-Gruppe aus der Zentrale: eigenes Gerät mit dem Gruppennamen, feste Mitglieder."""
+
+    def __init__(self, hass, entry, group: dict) -> None:
+        super().__init__(hass, entry, f"group_{group['key']}")
+        self._group_covers = list(group["covers"])
+        self._attr_icon = "mdi:window-shutter-settings"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{HUB_UNIQUE_ID}_group_{group['key']}")},
+            name=group["name"],
+            manufacturer="Cover Control & Schedule",
+            model="Jalousie-Gruppe" if (hass.config.language or "").startswith("de") else "Cover group",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    def _members(self) -> list[str]:
+        return [e for e in self._group_covers if e != self.entity_id]

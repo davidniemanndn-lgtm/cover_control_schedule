@@ -1,5 +1,8 @@
 {
   "selector": {
+    "groups": {
+      "fields": { "name": "Group name", "covers": "Covers" }
+    },
     "calendar_rules": {
       "fields": { "calendar": "Calendar", "target": "Then apply", "icon": "Icon (optional)" }
     },
@@ -129,6 +132,28 @@
             "data_description": {
               "calendar_rules": "Per rule: a calendar and what applies then, e.g. “Vacation → Profile: Vacation”, “School holidays → Profile: School holidays”, “Public holidays → Profile: Holiday”. Missing profiles are created for all covers as a copy of the base profile; set their times in the card. If several rules match, the upper one wins.",
               "profile_calendar": "For a calendar whose events are named exactly like a profile. Usually the rules above are enough."
+            }
+          },
+          "hub_colors_section": {
+            "name": "Card colors (global)",
+            "description": "Applies to all Cover Control & Schedule cards whose colors are set to “Like hub” (default). Empty = blue icons, white text.",
+            "data": {
+              "icon_color": "Icon color",
+              "text_color": "Text color",
+              "reset_colors": "Reset to default (blue/white)"
+            },
+            "data_description": {
+              "reset_colors": "Removes the global colors when saving."
+            }
+          },
+          "hub_groups_section": {
+            "name": "Cover groups",
+            "description": "Each group becomes its own device with one cover entity (named like the group), e.g. “Ground floor”. Use it to control all assigned covers together, also via Alexa or the group card.",
+            "data": {
+              "groups": "Groups"
+            },
+            "data_description": {
+              "groups": "Pick a name and the covers. Renaming a group creates a new entity; the old one is removed."
             }
           },
           "hub_presets_section": {

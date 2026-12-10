@@ -12,6 +12,7 @@ CONF_NAME = "name"
 
 # Positions-Taster: Liste von {"name": str, "position": int, "icon": str}
 CONF_PRESETS = "presets"
+CONF_GROUPS = "groups"
 CONF_OWN_PRESETS = "own_presets"
 DEFAULT_PRESETS = [
     {"name": "", "position": 25, "icon": ""},

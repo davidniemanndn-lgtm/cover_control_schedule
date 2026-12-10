@@ -18,6 +18,7 @@ from homeassistant.loader import async_get_integration
 
 from .const import (
     ALL_GROUPS,
+    CONF_GROUPS,
     CONF_KIND,
     DOMAIN,
     HUB_PLATFORMS,
@@ -233,6 +234,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     if _is_hub(entry):
+        hass.data[DOMAIN]["_hub_groups"] = entry.options.get(CONF_GROUPS) or []
         await hass.config_entries.async_forward_entry_setups(entry, HUB_PLATFORMS)
         return True
     coordinator = CoverScheduleCoordinator(hass, entry)
@@ -246,6 +248,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if _is_hub(entry):
+        # Gruppen geändert: Zentrale neu laden (Gruppen-Jalousien anlegen/entfernen)
+        if (entry.options.get(CONF_GROUPS) or []) != hass.data[DOMAIN].get("_hub_groups", []):
+            await hass.config_entries.async_reload(entry.entry_id)
+            return
         # Positions-Taster der Zentrale anzeigen; Kalender-Regeln schreibt der Dialog der
         # Zentrale selbst in die Jalousien (die laden dabei neu)
         for c in list(coordinators(hass)):

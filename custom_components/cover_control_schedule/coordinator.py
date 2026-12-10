@@ -206,6 +206,26 @@ def normalize_presets(items: Any) -> list[dict]:
     return out
 
 
+def normalize_groups(items: Any) -> list[dict]:
+    """Jalousie-Gruppen der Zentrale: Name + Jalousien; Schlüssel aus dem Namen (eindeutig)."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        covers = item.get("covers") or []
+        if isinstance(covers, str):
+            covers = [covers]
+        covers = [c for c in dict.fromkeys(str(c) for c in covers) if c.startswith("cover.")]
+        key = re.sub(r"[^a-z0-9]+", "_", name.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))).strip("_")
+        if not name or not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({"name": name, "covers": covers, "key": key})
+    return out
+
+
 def rule_icon(calendar: str, icon: str = "") -> str:
     """Symbol einer Kalender-Regel: eigenes oder nach dem Kalendernamen geraten."""
     if icon:

@@ -29,7 +29,7 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 - **Window and door contacts:** while a contact is open, the schedule does not close the cover (optionally only down to a vent position). Closing is caught up once all contacts are closed.
 - **Manual control always wins until the next event:** the automation keeps running; turn it off per cover if needed.
 - **Position buttons** (e.g. 25 %, 50 %, 75 %, 100 %), defined once in the hub or per cover.
-- **Cover card** in the look of the Prism dashboard: up/stop/down, position slider, position buttons (always or never, set in the card editor) and a schedule section with the **automation** switch (tap the chevron). Built once and only updated afterwards: no flickering buttons, no lost clicks.
+- **Cover card**: up/stop/down, position slider, position buttons (always or never, set in the card editor) and a schedule section with the **automation** switch (tap the chevron). Built once and only updated afterwards: no flickering buttons, no lost clicks.
 - **Hub card** (also as a popup from every cover card): select several covers and switch automation, move them, switch/create/rename/delete profiles, set the schedule mode, copy one profile or all profiles from a template cover, set times for all, export and import profiles as a JSON file. Every overwrite asks for confirmation first.
 - **Group card** (`custom:cover-control-group-card`): control several covers together, a collapsible overview with the position of every cover, an average slider, up/stop/down and position buttons. No schedules.
 - **Cover entity *All covers (hub)*** (`cover.alle_jalousien_zentrale`): opens, closes, stops or sets all covers with a schedule at once, e.g. for Alexa or Google.
@@ -108,7 +108,7 @@ show_presets: true      # position buttons always (true) or never (false)
 hide_slider: false
 show_week: true         # week overview in the schedule section
 show_next: true         # "· opens 07:30" in the subtitle
-card_style: prism_auto  # prism_auto (light/dark like HA, default) | prism (dark) | prism_light
+card_style: prism_auto  # prism_auto (automatic, follows Home Assistant, default) | prism (dark) | prism_light (light)
 invert: false           # only for covers without a schedule: opening/closing reported the other way round
 hub_button: true        # button below the card that opens the hub as a popup (default on)
 ```
@@ -165,7 +165,11 @@ The slider shows the average position; dragging it moves all covers. Up/stop/dow
 | `switch.*_contact_lock` | Only with contacts: pause the contact lock |
 | `number.*_illuminance_open` / `_close` | Only with an illuminance sensor: thresholds of the active profile |
 
-The hub has `switch.*_automation_all` and a sensor with the number of schedules.
+The hub has `switch.*_automation_all`, a sensor with the number of schedules, and the cover **All covers** (own device) that controls every scheduled cover at once.
+
+### Cover groups
+
+In the hub (*Configure → Cover groups*) you can create groups: a name and any covers. Each group becomes its own device with one cover entity named like the group (e.g. `cover.ground_floor`). It shows the average position and moves all assigned covers together, so it works with Alexa/Google and in the group card. Renaming a group creates a new entity; deleted groups are removed automatically. Global card colors (*Card colors*) are set there as well.
 
 ## Services
 

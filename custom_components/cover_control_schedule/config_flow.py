@@ -24,6 +24,7 @@ from .const import (
     CONF_LUX_SENSOR,
     CONF_NAME,
     CONF_OWN_PRESETS,
+    CONF_GROUPS,
     CONF_PRESETS,
     CONF_VENT_POSITION,
     DEFAULT_CONTACT_CLOSE_DELAY,
@@ -34,7 +35,7 @@ from .const import (
     HUB_UNIQUE_ID,
     KIND_HUB,
 )
-from .coordinator import hub_options, normalize_presets, normalize_rules
+from .coordinator import hub_options, normalize_groups, normalize_presets, normalize_rules
 
 WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 WEEKDAYS_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -52,6 +53,19 @@ PRESET_SELECTOR = selector.ObjectSelector(
             },
             "name": {"required": False, "selector": {"text": {}}},
             "icon": {"required": False, "selector": {"icon": {}}},
+        },
+    )
+)
+
+
+GROUP_SELECTOR = selector.ObjectSelector(
+    selector.ObjectSelectorConfig(
+        multiple=True,
+        label_field="name",
+        translation_key="groups",
+        fields={
+            "name": {"required": True, "selector": {"text": {}}},
+            "covers": {"required": True, "selector": {"entity": {"domain": "cover", "multiple": True}}},
         },
     )
 )
@@ -339,8 +353,10 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
 
 
 HUB_SECTIONS = {
+    "hub_groups_section": (CONF_GROUPS,),
     "hub_presets_section": (CONF_PRESETS,),
     "hub_calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
+    "hub_colors_section": ("icon_color", "text_color"),
 }
 
 
@@ -369,12 +385,22 @@ class HubOptionsFlow(config_entries.OptionsFlow):
             data = {
                 **opts,
                 CONF_PRESETS: normalize_presets(flat.get(CONF_PRESETS)),
+                CONF_GROUPS: [{"name": g["name"], "covers": g["covers"]} for g in normalize_groups(flat.get(CONF_GROUPS))],
                 CONF_CALENDAR_RULES: normalize_rules(flat.get(CONF_CALENDAR_RULES)),
             }
             if flat.get(CONF_PROFILE_CALENDAR):
                 data[CONF_PROFILE_CALENDAR] = flat[CONF_PROFILE_CALENDAR]
             else:
                 data.pop(CONF_PROFILE_CALENDAR, None)
+            # globale Kartenfarben; „zurücksetzen“ = Standard (Symbole blau, Text weiß)
+            colors = user_input.get("hub_colors_section")
+            reset = isinstance(colors, dict) and colors.get("reset_colors")
+            for key in ("icon_color", "text_color"):
+                value = flat.get(key)
+                if reset or not value:
+                    data.pop(key, None)
+                else:
+                    data[key] = [int(v) for v in value][:3]
             self._pending = data
             old_rules = normalize_rules(opts.get(CONF_CALENDAR_RULES))
             changed = _rules_key(data[CONF_CALENDAR_RULES]) != _rules_key(old_rules) or data.get(
@@ -404,11 +430,21 @@ class HubOptionsFlow(config_entries.OptionsFlow):
                 selector.EntitySelectorConfig(domain="calendar")
             ),
         }
+        groups = {
+            vol.Optional(CONF_GROUPS, **_suggested(opts, CONF_GROUPS)): GROUP_SELECTOR,
+        }
+        colors = {
+            vol.Optional("icon_color", **_suggested(opts, "icon_color")): selector.ColorRGBSelector(),
+            vol.Optional("text_color", **_suggested(opts, "text_color")): selector.ColorRGBSelector(),
+            vol.Optional("reset_colors", default=False): selector.BooleanSelector(),
+        }
         schema = vol.Schema(
             dict(
                 [
                     _section("hub_calendar_section", calendars, collapsed=False),
+                    _section("hub_groups_section", groups, collapsed=False),
                     _section("hub_presets_section", presets, collapsed=True),
+                    _section("hub_colors_section", colors, collapsed=True),
                 ]
             )
         )

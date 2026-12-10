@@ -1,5 +1,8 @@
 {
   "selector": {
+    "groups": {
+      "fields": { "name": "Name der Gruppe", "covers": "Jalousien" }
+    },
     "calendar_rules": {
       "fields": { "calendar": "Kalender", "target": "Dann gilt", "icon": "Symbol (optional)" }
     },
@@ -129,6 +132,28 @@
             "data_description": {
               "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Urlaub → Profil: Urlaub“, „Schulferien Niedersachsen → Profil: Ferien“, „Deutschland, NI → Profil: Feiertag“. Fehlende Profile werden bei allen Jalousien als Kopie des Grundprofils angelegt; ihre Zeiten stellst du in der Karte ein. Treffen mehrere Regeln zu, gilt die obere.",
               "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen. Meist reichen die Regeln oben."
+            }
+          },
+          "hub_colors_section": {
+            "name": "Kartenfarben (global)",
+            "description": "Gilt für alle Cover-Control-&-Schedule-Karten, deren Farben auf „Wie Zentrale“ stehen (Standard). Leer = Symbole blau, Text weiß.",
+            "data": {
+              "icon_color": "Farbe Symbole",
+              "text_color": "Farbe Text",
+              "reset_colors": "Auf Standard zurücksetzen (blau/weiß)"
+            },
+            "data_description": {
+              "reset_colors": "Entfernt die globalen Farben beim Speichern."
+            }
+          },
+          "hub_groups_section": {
+            "name": "Jalousie-Gruppen",
+            "description": "Jede Gruppe wird ein eigenes Gerät mit einer Jalousie-Entität (Name = Gruppenname), z. B. „Erdgeschoss“ oder „Kinderzimmer“. Damit steuerst du alle zugeordneten Jalousien gemeinsam, auch per Alexa oder in der Gruppen-Karte.",
+            "data": {
+              "groups": "Gruppen"
+            },
+            "data_description": {
+              "groups": "Name und Jalousien wählen. Benennst du eine Gruppe um, entsteht eine neue Entität; die alte wird entfernt."
             }
           },
           "hub_presets_section": {

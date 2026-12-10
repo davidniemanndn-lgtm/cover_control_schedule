@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_KIND, DOMAIN, KIND_HUB
-from .coordinator import hub_presets
+from .coordinator import hub_options, hub_presets
 from .entity import CoverScheduleEntity, HubEntity
 
 # Große Attribute nicht in der Datenbank speichern
@@ -71,4 +71,7 @@ class HubSensor(HubEntity, SensorEntity):
             "cover_control_schedule_hub": True,
             "presets": hub_presets(self.hass),
             "covers": [c.cover_entity for c in self._coords()],
+            # globale Kartenfarben (leer = Standard blau/weiß)
+            "icon_color": hub_options(self.hass).get("icon_color"),
+            "text_color": hub_options(self.hass).get("text_color"),
         }
