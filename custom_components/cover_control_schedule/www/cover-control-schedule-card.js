@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.19";
+  const VERSION = "2026.12.20";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {

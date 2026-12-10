@@ -19,6 +19,9 @@ from .const import (
     CONF_FREE_CALENDARS,
     CONF_FREE_DAY_PLAN,
     CONF_INVERT,
+    CONF_OUTAGE_ISSUE,
+    CONF_OUTAGE_MINUTES,
+    DEFAULT_OUTAGE_MINUTES,
     CONF_PROFILE_CALENDAR,
     DEFAULT_FREE_DAY_PLAN,
     CONF_LUX_SENSOR,
@@ -148,6 +151,7 @@ SECTIONS = {
     "lux_section": (CONF_LUX_SENSOR, CONF_LUX_DELAY),
     "calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
     "display_section": (CONF_INVERT,),
+    "notify_section": (CONF_OUTAGE_ISSUE, CONF_OUTAGE_MINUTES),
     "presets_section": (CONF_OWN_PRESETS, CONF_PRESETS),
 }
 # Felder, die leer bleiben dürfen und dann ganz aus den Optionen verschwinden
@@ -248,6 +252,8 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
             data[CONF_CALENDAR_RULES] = normalize_rules(data.get(CONF_CALENDAR_RULES))
             data.pop(CONF_FREE_CALENDARS, None)
             data.pop(CONF_FREE_DAY_PLAN, None)
+            data[CONF_OUTAGE_ISSUE] = bool(data.get(CONF_OUTAGE_ISSUE, True))
+            data[CONF_OUTAGE_MINUTES] = int(data.get(CONF_OUTAGE_MINUTES, DEFAULT_OUTAGE_MINUTES))
             data.pop(CONF_OWN_CALENDAR_RULES, None)
             self._pending = data
             # Weicht die Jalousie dadurch neu von der Zentrale ab? Dann erst nachfragen.
@@ -333,6 +339,15 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
         display = {
             vol.Optional(CONF_INVERT, default=bool(opts.get(CONF_INVERT, False))): selector.BooleanSelector(),
         }
+        # Meldungen (gemeinsamer Ausfall-Standard): Reparaturmeldung standardmäßig an
+        notify = {
+            vol.Optional(CONF_OUTAGE_ISSUE, default=bool(opts.get(CONF_OUTAGE_ISSUE, True))): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_OUTAGE_MINUTES, default=int(opts.get(CONF_OUTAGE_MINUTES, DEFAULT_OUTAGE_MINUTES))
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=1, max=1440, step=1, unit_of_measurement="min", mode="box")
+            ),
+        }
         presets = {
             vol.Optional(CONF_OWN_PRESETS, default=bool(opts.get(CONF_OWN_PRESETS, False))): selector.BooleanSelector(),
             vol.Optional(CONF_PRESETS, **_suggested(opts, CONF_PRESETS)): PRESET_SELECTOR,
@@ -346,6 +361,7 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
                     _section("calendar_section", calendars, collapsed=not rules_now),
                     _section("display_section", display, collapsed=not opts.get(CONF_INVERT)),
                     _section("presets_section", presets, collapsed=not opts.get(CONF_OWN_PRESETS)),
+                    _section("notify_section", notify, collapsed=True),
                 ]
             )
         )

@@ -179,6 +179,17 @@ schedule_visible_mode: only
 
 No selection = all users.
 
+## Outage notice
+
+If a cover is unavailable for longer than the delay, or a scheduled move could not run because the cover was unavailable, a notice appears under **Settings → Repairs** (one per cover). It is **on by default**, names the cover and since when, and disappears by itself once the cover is back (or after the next successful move). No notice right after a restart: it only appears after the delay.
+
+| Option (cover → *Configure* → *Notifications*) | Default |
+|---|---|
+| `outage_issue` – Repair issue on outage | on |
+| `outage_minutes` – Delay before the notice (minutes) | 15 |
+
+For automations every cover has two diagnostic binary sensors: **Connection** (`connectivity`, on = cover reachable) and **Problem** (`problem`, on = outage or missed move).
+
 ## Entities (per cover)
 
 | Entity | Description |
@@ -188,6 +199,8 @@ No selection = all users.
 | `sensor.*_next_move` | Next scheduled move (timestamp). Its attributes feed the cards. |
 | `switch.*_contact_lock` | Only with contacts: pause the contact lock |
 | `number.*_illuminance_open` / `_close` | Only with an illuminance sensor: thresholds of the active profile |
+| `binary_sensor.*_connection` | Cover reachable (diagnostic) |
+| `binary_sensor.*_problem` | Outage or missed scheduled move (diagnostic) |
 
 The hub has `switch.*_automation_all`, a sensor with the number of schedules, and the cover **All covers** (own device) that controls every scheduled cover at once.
 

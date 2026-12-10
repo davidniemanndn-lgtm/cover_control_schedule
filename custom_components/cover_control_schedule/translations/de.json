@@ -78,6 +78,14 @@
               "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen (z. B. „Urlaub“)."
             }
           },
+          "notify_section": {
+            "name": "Meldungen",
+            "description": "Ist die Jalousie länger nicht erreichbar oder konnte eine geplante Fahrt nicht ausgeführt werden, erscheint eine Meldung unter Einstellungen → Reparaturen. Sie verschwindet von selbst.",
+            "data": {
+              "outage_issue": "Reparaturmeldung bei Ausfall",
+              "outage_minutes": "Wartezeit bis zur Meldung (Minuten)"
+            }
+          },
           "display_section": {
             "name": "Anzeige",
             "description": "Nur für Jalousien, deren Rückmeldung beim Fahren vertauscht ist.",
@@ -170,7 +178,21 @@
       }
     }
   },
+  "issues": {
+    "outage": {
+      "title": "Jalousie nicht erreichbar: {name}",
+      "description": "Die Jalousie `{entity}` ist seit {since} nicht erreichbar. Der Zeitplan kann sie so nicht fahren.\n\nBitte prüfen: Strom, Funk/WLAN, die Integration der Jalousie und ob die Entität noch existiert. Die Meldung verschwindet von selbst, sobald die Jalousie wieder erreichbar ist."
+    },
+    "move_failed": {
+      "title": "Geplante Fahrt ausgefallen: {name}",
+      "description": "Am {since} konnte eine geplante Fahrt der Jalousie `{entity}` nicht ausgeführt werden, weil sie nicht erreichbar war.\n\nBitte prüfen: Strom, Funk/WLAN und die Integration der Jalousie. Die Meldung verschwindet von selbst nach der nächsten erfolgreichen Fahrt."
+    }
+  },
   "entity": {
+    "binary_sensor": {
+      "connection": { "name": "Verbindung" },
+      "problem": { "name": "Problem" }
+    },
     "switch": {
       "automation": { "name": "Automatik" },
       "contact_lock": { "name": "Kontakt-Sperre" },

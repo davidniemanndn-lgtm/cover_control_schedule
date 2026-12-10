@@ -83,7 +83,13 @@ DEFAULT_PROFILE_NAME = "Normal"
 # (nach einem Neustart wird nichts nachgeholt, was schon länger vorbei ist)
 CATCH_UP_MINUTES = 5
 
-PLATFORMS = ["switch", "select", "sensor", "number"]
+PLATFORMS = ["switch", "select", "sensor", "number", "binary_sensor"]
+
+# Ausfall-Meldung (gemeinsamer Standard): Reparaturmeldung standardmäßig an
+CONF_OUTAGE_ISSUE = "outage_issue"
+CONF_OUTAGE_MINUTES = "outage_minutes"
+DEFAULT_OUTAGE_MINUTES = 15
+README_URL = "https://github.com/davidniemanndn-lgtm/cover_control_schedule#outage-notice"
 HUB_PLATFORMS = ["switch", "sensor", "cover"]
 
 SIGNAL_HUB_UPDATE = f"{DOMAIN}_hub_update"

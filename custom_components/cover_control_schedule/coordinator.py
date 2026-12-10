@@ -19,6 +19,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -32,6 +33,10 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ALL_GROUPS,
+    CONF_OUTAGE_ISSUE,
+    CONF_OUTAGE_MINUTES,
+    DEFAULT_OUTAGE_MINUTES,
+    README_URL,
     CALENDAR_REFRESH_MINUTES,
     CATCH_UP_MINUTES,
     CONF_CONTACT_CLOSE_DELAY,
@@ -307,6 +312,12 @@ class CoverScheduleCoordinator:
         self._free_dates: dict[date, tuple[str, str, str]] = {}
         self._cal_events: list[tuple[datetime, datetime, str]] = []
         self.invert = bool(opts.get(CONF_INVERT, False))
+        # Ausfall-Meldung: fehlende Option = an
+        self.outage_issue = bool(opts.get(CONF_OUTAGE_ISSUE, True))
+        self.outage_minutes = max(1, int(opts.get(CONF_OUTAGE_MINUTES, DEFAULT_OUTAGE_MINUTES)))
+        self._unavailable_since: datetime | None = None
+        self.failed_move: dict | None = None
+        self._issue_key: tuple | None = None
         self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.data: dict = {}
         self._listeners: list[Callable[[], None]] = []
@@ -338,6 +349,11 @@ class CoverScheduleCoordinator:
             "pending_close": bool(stored.get("pending_close", False)),
         }
         self.last_action = stored.get("last_action")
+        if (self.last_action or {}).get("action") == "skipped":
+            self.failed_move = self.last_action
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, [self.cover_entity], self._on_cover_change)
+        )
 
         self._unsubs.append(async_track_time_change(self.hass, self._on_tick, second=3))
         if self.contacts:
@@ -361,6 +377,7 @@ class CoverScheduleCoordinator:
             )
         # Beim Start alles Vergangene als erledigt markieren (nichts nachholen)
         self._evaluate(dt_util.now(), startup=True)
+        self._check_outage()
 
     @callback
     def async_stop(self) -> None:
@@ -723,6 +740,7 @@ class CoverScheduleCoordinator:
     @callback
     def _on_tick(self, now: datetime) -> None:
         self._evaluate(dt_util.as_local(now))
+        self._check_outage()
 
     @callback
     def _on_lux_change(self, event: Event) -> None:
@@ -809,12 +827,74 @@ class CoverScheduleCoordinator:
         self._record("close" if ok else "skipped", position)
 
     def _record(self, action: str, position: int | None) -> None:
+        # geplante Fahrt nicht ausgeführt (Jalousie fehlte) → Problem, bis eine Fahrt wieder klappt
+        if action == "skipped":
+            self.failed_move = {"time": dt_util.now().isoformat(timespec="seconds"), "position": position}
+        elif action in ("open", "close", "vent"):
+            self.failed_move = None
         self.last_action = {
             "action": action,
             "position": position,
             "time": dt_util.now().isoformat(timespec="seconds"),
         }
         self.changed()
+        self._check_outage()
+
+    # ---------------------------------------------------------- Ausfall-Meldung
+    @property
+    def cover_available(self) -> bool:
+        state = self.hass.states.get(self.cover_entity)
+        return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+
+    @property
+    def outage(self) -> bool:
+        """Jalousie länger als die Wartezeit nicht erreichbar."""
+        since = self._unavailable_since
+        return since is not None and dt_util.now() - since >= timedelta(minutes=self.outage_minutes)
+
+    @property
+    def problem(self) -> bool:
+        return self.outage or self.failed_move is not None
+
+    @property
+    def unavailable_since(self) -> datetime | None:
+        return self._unavailable_since
+
+    @callback
+    def _on_cover_change(self, event: Event) -> None:
+        self._check_outage()
+
+    @callback
+    def _check_outage(self) -> None:
+        """Merkt sich, seit wann die Jalousie fehlt, und pflegt die Reparaturmeldung
+        (eine pro Eintrag, verschwindet von selbst). Beim Start erst nach der Wartezeit melden."""
+        if self.cover_available:
+            self._unavailable_since = None
+        elif self._unavailable_since is None:
+            self._unavailable_since = dt_util.now()
+        # auch die Erreichbarkeit selbst, damit der Sensor „Verbindung“ sofort umschaltet
+        key = (self.cover_available, self.outage, self.failed_move is not None, self.outage_issue)
+        if key == self._issue_key:
+            return
+        self._issue_key = key
+        issue_id = f"outage_{self.entry.entry_id}"
+        if self.outage_issue and self.problem:
+            if self.outage:
+                since = dt_util.as_local(self._unavailable_since).strftime("%d.%m.%Y %H:%M")
+                key_name, placeholders = "outage", {"since": since}
+            else:
+                at = dt_util.parse_datetime(self.failed_move["time"]) if self.failed_move.get("time") else None
+                key_name = "move_failed"
+                placeholders = {"since": dt_util.as_local(at).strftime("%d.%m.%Y %H:%M") if at else "?"}
+            ir.async_create_issue(
+                self.hass, DOMAIN, issue_id,
+                is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.ERROR,
+                learn_more_url=README_URL, translation_key=key_name,
+                translation_placeholders={"name": self.name, "entity": self.cover_entity, **placeholders},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        self.changed(save=False)
 
     async def async_set_position(self, position: int) -> bool:
         """Fährt die Jalousie. Ist sie (z. B. kurz nach einem Neustart) noch nicht erreichbar,

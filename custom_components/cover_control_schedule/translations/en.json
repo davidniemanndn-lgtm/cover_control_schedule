@@ -78,6 +78,14 @@
               "profile_calendar": "For a calendar whose events are named exactly like a profile (e.g. “Vacation”)."
             }
           },
+          "notify_section": {
+            "name": "Notifications",
+            "description": "If the cover is unavailable for a while or a scheduled move could not run, a notice appears under Settings → Repairs. It disappears by itself.",
+            "data": {
+              "outage_issue": "Repair issue on outage",
+              "outage_minutes": "Delay before the notice (minutes)"
+            }
+          },
           "display_section": {
             "name": "Display",
             "description": "Only for covers whose feedback is swapped while moving.",
@@ -170,7 +178,21 @@
       }
     }
   },
+  "issues": {
+    "outage": {
+      "title": "Cover unavailable: {name}",
+      "description": "The cover `{entity}` has been unavailable since {since}. The schedule cannot move it.\n\nPlease check: power, radio/Wi-Fi, the cover's integration and whether the entity still exists. This notice disappears by itself once the cover is available again."
+    },
+    "move_failed": {
+      "title": "Scheduled move missed: {name}",
+      "description": "On {since} a scheduled move of the cover `{entity}` could not run because it was unavailable.\n\nPlease check: power, radio/Wi-Fi and the cover's integration. This notice disappears by itself after the next successful move."
+    }
+  },
   "entity": {
+    "binary_sensor": {
+      "connection": { "name": "Connection" },
+      "problem": { "name": "Problem" }
+    },
     "switch": {
       "automation": { "name": "Automation" },
       "contact_lock": { "name": "Contact lock" },
