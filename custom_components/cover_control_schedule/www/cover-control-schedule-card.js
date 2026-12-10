@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.18";
+  const VERSION = "2026.12.19";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -426,12 +426,16 @@
     .stepper .s:active { box-shadow: var(--pz-inset); }
     .stepper .s ha-icon { --mdc-icon-size: 16px; }
 
-    .times { display: grid; grid-template-columns: minmax(78px, auto) 1fr 1fr; gap: 8px 10px; align-items: center;
-      padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+    .times { display: grid; grid-template-columns: minmax(56px, auto) 1fr 1fr; gap: 8px 6px; align-items: center;
+      padding: 10px 8px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); container-type: inline-size; }
     .times .h { color: var(--pz-muted); font-size: 0.85rem; text-align: center; }
     .times .g { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--pz-text); font-size: 0.88rem; text-align: center; }
     .times .g ha-icon { --mdc-icon-size: 20px; color: var(--pz-blue-ink); }
     .times input, .times .est { background: var(--pz-surface); box-shadow: var(--pz-raised); }
+    /* schmale Karten (Handy): Zeiten nicht abschneiden */
+    .times input { padding: 8px 4px 8px 7px; }
+    .times input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; }
+    @container (max-width: 330px) { .times input::-webkit-calendar-picker-indicator { display: none; } .times .cell .trig { width: 30px; min-width: 30px; } .times .cell { gap: 4px; } }
     .cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .cell input { flex: 1; min-width: 0; }
     .cell .trig { width: 34px; min-width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -452,7 +456,7 @@
 
     /* Wochenübersicht: eingelassener Rahmen, Vergangenes dezent abgedunkelt, Uhrzeit-Schildchen */
     .week { display: grid; grid-template-columns: 38px 1fr; gap: 4px 6px; align-items: center; font-size: 0.8rem;
-      padding: 10px 12px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); }
+      padding: 10px 8px; border-radius: 18px; background: var(--pz-inset-bg); box-shadow: var(--pz-inset); container-type: inline-size; }
     .week .d { color: var(--pz-text); font-weight: 600; }
     .week .d.today { color: var(--pz-blue-ink); font-weight: 700; }
     .week .d.free { color: var(--pz-amber); display: flex; align-items: center; gap: 2px; }
@@ -2000,7 +2004,7 @@
       applyColors(this._els.card, c, this._hass);
       // Kopfzeile: Titel und Pfeil zum Auf-/Zuklappen der Übersicht
       const showBar = c.show_bar !== false;
-      this._els.titleText.textContent = c.title || "Jalousien";
+      this._els.titleText.textContent = c.title || (txt(this._hass).closed === "Geschlossen" ? "Jalousien" : "Covers");
       const gIcon = c.icon || "mdi:window-shutter-settings";
       if (this._els.icon.getAttribute("icon") !== gIcon) this._els.icon.setAttribute("icon", gIcon);
       this._els.barBtn.classList.toggle("hidden", !showBar);
@@ -2027,8 +2031,9 @@
       if (!this._dragging) this._els.fill.style.width = `${avg}%`;
       // Untertitel wie bei der Jalousie-Karte: Anzahl und Zustand
       const n = positions.length;
-      const stateTxt = opening ? "Öffnet" : closing ? "Schließt" : avg <= 0 ? "Geschlossen" : avg >= 100 ? "Offen" : `Offen ${avg} %`;
-      this._els.sub.textContent = `${n} ${n === 1 ? "Jalousie" : "Jalousien"} · ${stateTxt}`;
+      const t = txt(this._hass), de = t.closed === "Geschlossen";
+      const stateTxt = opening ? t.opening : closing ? t.closing : avg <= 0 ? t.closed : avg >= 100 ? t.open : `${avg}${t.open_pct}`;
+      this._els.sub.textContent = `${n} ${de ? (n === 1 ? "Jalousie" : "Jalousien") : (n === 1 ? "cover" : "covers")} · ${stateTxt}`;
       this._els.card.classList.toggle("is-open", avg > 0);
       this._els.up.classList.toggle("active", opening);
       this._els.down.classList.toggle("active", closing);

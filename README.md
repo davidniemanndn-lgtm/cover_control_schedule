@@ -31,9 +31,12 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 - **Position buttons** (e.g. 25 %, 50 %, 75 %, 100 %), defined once in the hub or per cover.
 - **Cover card**: up/stop/down, position slider, position buttons (always or never, set in the card editor) and a schedule section with the **automation** switch (tap the chevron). Built once and only updated afterwards: no flickering buttons, no lost clicks.
 - **Hub card** (also as a popup from every cover card): select several covers and switch automation, move them, switch/create/rename/delete profiles, set the schedule mode, copy one profile or all profiles from a template cover, set times for all, export and import profiles as a JSON file. Every overwrite asks for confirmation first.
-- **Group card** (`custom:cover-control-group-card`): control several covers together, a collapsible overview with the position of every cover, an average slider, up/stop/down and position buttons. No schedules.
-- **Cover entity *All covers (hub)*** (`cover.alle_jalousien_zentrale`): opens, closes, stops or sets all covers with a schedule at once, e.g. for Alexa or Google.
-- **Colours:** icon colour (default blue) and text colour (default white) can be set in every card editor.
+- **Group card** (`custom:cover-control-group-card`): control several covers together, same header and layout as the cover card, a collapsible overview with the position of every cover, an average slider, up/stop/down and position buttons. No schedules.
+- **Cover entity *All covers*** (own device): opens, closes, stops or sets all covers with a schedule at once, e.g. for Alexa or Google.
+- **Cover groups** in the hub: name a group and pick covers; each group becomes its own device with one cover entity.
+- **User permissions:** choose per card which users may expand the schedule (cover card) or the hub (hub card), following the shared user-permission scheme (see below).
+- **Colours:** global card colours in the hub; every card editor chooses *Like hub*, *Default* (blue icons, white text) or *Custom*, and the colour picker shows the colour in use.
+- **Design:** *Automatic (follows Home Assistant)*, *Dark* or *Light*.
 - **German and English.**
 
 ---
@@ -42,9 +45,11 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 
 ### HACS (recommended)
 
-1. **HACS** → three dots (`⋮`) → **Custom repositories**.
-2. Add `https://github.com/davidniemanndn-lgtm/cover_control_schedule` as **Integration**.
-3. Install **Cover Control & Schedule** and **restart Home Assistant**.
+1. Open **HACS** and search for **Cover Control & Schedule**, or use this button:
+   [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=davidniemanndn-lgtm&repository=cover_control_schedule&category=integration)
+2. **Download** it and **restart Home Assistant**.
+
+Until the repository is listed in the HACS default store, add it first: **HACS** → three dots (`⋮`) → **Custom repositories** → `https://github.com/davidniemanndn-lgtm/cover_control_schedule`, type **Integration**.
 
 ### Manual
 
@@ -154,6 +159,25 @@ card_style: prism_auto
 
 The slider shows the average position; dragging it moves all covers. Up/stop/down and the position buttons act on all covers of the card.
 
+
+## User permissions
+
+Cover card and hub card can limit who may **expand the schedule / the hub** (card editor → *Who can see it*). Users without permission still see and move the covers, but the chevron is hidden. Only real users are listed (no system or service accounts). Admins always see everything in the editor preview.
+
+| Area | Option | Key |
+|---|---|---|
+| Who can see it | Everyone (default, no selection) | – |
+| | Only selected users | `schedule_visible_users` + `schedule_visible_mode: only` |
+| | Everyone except selected users | `schedule_visible_users` + `schedule_visible_mode: except` |
+
+```yaml
+type: custom:cover-control-schedule-card
+entity: cover.living_room
+schedule_visible_users: [<user_id>]
+schedule_visible_mode: only
+```
+
+No selection = all users.
 
 ## Entities (per cover)
 
