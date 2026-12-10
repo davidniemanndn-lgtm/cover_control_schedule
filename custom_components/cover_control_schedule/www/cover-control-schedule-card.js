@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.17";
+  const VERSION = "2026.12.18";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -1431,12 +1431,15 @@
       const hub = findHub(this._hass);
       const presets = hub?.attributes.presets || [];
       const title = this._config.title || t.hub_title;
+      // Konfigurationssperre (Benutzerrechte „Wer sieht es“): ohne Berechtigung bleibt die Zentrale zu
+      const mayOpen = canSee(this._config, this._hass, "schedule", this.preview);
+      if (!mayOpen) this._collapsed = true;
       const header = `
-        <div class="header" ${this._config.popup ? "" : `data-act="collapse" style="cursor:pointer;margin-bottom:${this._collapsed ? 0 : 16}px"`}>
+        <div class="header" ${this._config.popup ? "" : mayOpen ? `data-act="collapse" style="cursor:pointer;margin-bottom:${this._collapsed ? 0 : 16}px"` : `style="margin-bottom:0"`}>
           <div class="icon-box ${scheds.some((s) => s.attributes.automation) ? "auto-on" : ""}" title="${scheds.some((s) => s.attributes.automation) ? t.auto_on : t.auto_off}"><ha-icon icon="mdi:window-shutter-cog"></ha-icon></div>
           <div class="info"><div class="title">${esc(title)}</div>
             <div class="subtitle">${fmt(t.selected, { n: sel.length, m: scheds.length })}</div></div>
-          <div class="hdr-right">${this._config.popup ? `<div class="mini-btn" data-act="close-popup" title="${t.close}"><ha-icon icon="mdi:close"></ha-icon></div>` : `<div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div>`}</div>
+          <div class="hdr-right">${this._config.popup ? `<div class="mini-btn" data-act="close-popup" title="${t.close}"><ha-icon icon="mdi:close"></ha-icon></div>` : mayOpen ? `<div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div>` : ""}</div>
         </div>`;
       if (this._collapsed && !this._config.popup) { this._root.innerHTML = header; return; }
 
@@ -1630,7 +1633,9 @@
       const ids = this._ids();
       const q = (sel) => this._root.querySelector(sel)?.value?.trim();
       switch (act) {
-        case "collapse": this._collapsed = !this._collapsed; this._render(true); break;
+        case "collapse":
+          if (!canSee(this._config, this._hass, "schedule", this.preview)) break;
+          this._collapsed = !this._collapsed; this._render(true); break;
         case "close-popup": this.dispatchEvent(new CustomEvent("ccs-close-popup", { bubbles: true, composed: true })); break;
         case "toggle-cover": {
           const c = el.dataset.cover;
@@ -2131,6 +2136,7 @@
   if (!customElements.get("cover-control-card-editor")) customElements.define("cover-control-card-editor", CcsCardEditor);
   const ccsEditor = (card) => { const el = document.createElement("cover-control-card-editor"); el._card = card; return el; };
   CoverControlScheduleCard.PERMS = { prefix: "schedule", title: "Zeitplan – Wer sieht es (Aufklappen)" };
+  CoverControlScheduleHubCard.PERMS = { prefix: "schedule", title: "Zentrale – Wer sieht es (Aufklappen)" };
   CoverControlScheduleCard.getConfigElement = () => ccsEditor(CoverControlScheduleCard);
   CoverControlScheduleHubCard.getConfigElement = () => ccsEditor(CoverControlScheduleHubCard);
   CoverControlGroupCard.getConfigElement = () => ccsEditor(CoverControlGroupCard);
