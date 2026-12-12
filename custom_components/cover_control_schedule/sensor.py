@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import PERCENTAGE
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -32,7 +33,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     if entry.data.get(CONF_KIND) == KIND_HUB:
         async_add_entities([HubSensor(hass, entry, "hub")])
         return
-    async_add_entities([NextActionSensor(hass.data[DOMAIN][entry.entry_id], "next_action")])
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([NextActionSensor(coordinator, "next_action"), TargetPositionSensor(coordinator, "target_position")])
 
 
 class NextActionSensor(CoverScheduleEntity, SensorEntity):
@@ -74,4 +76,25 @@ class HubSensor(HubEntity, SensorEntity):
             # globale Kartenfarben (leer = Standard blau/weiß)
             "icon_color": hub_options(self.hass).get("icon_color"),
             "text_color": hub_options(self.hass).get("text_color"),
+        }
+
+
+class TargetPositionSensor(CoverScheduleEntity, SensorEntity):
+    """Position (% offen), die die Automatik gerade will, mit Grund: Zeitplan, Beschattung, Sperre, Lüften."""
+
+    _attr_icon = "mdi:target"
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    @property
+    def native_value(self) -> int | None:
+        return self.coordinator.target_position()[0]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        c = self.coordinator
+        nxt = c.shade_next()
+        return {
+            "reason": c.target_position()[1],
+            "shading": c.shade_phase if c.shade else None,
+            "shading_next": nxt.isoformat() if nxt else None,
         }

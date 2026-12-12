@@ -78,6 +78,46 @@
               "profile_calendar": "For a calendar whose events are named exactly like a profile (e.g. “Vacation”)."
             }
           },
+          "shade_section": {
+            "name": "Shading",
+            "description": "Moves the cover to the shading position during the day when the sun shines on the window and it is bright enough. Only with automation on, without lock, and between opening and closing per schedule. It only moves down for this and later returns to the previous position unless someone moved it meanwhile. No shading while a window or door contact is open.",
+            "data": {
+              "shade": "Enable shading",
+              "shade_azimuth": "Window direction",
+              "shade_range_left": "Sun range left of the window direction",
+              "shade_range_right": "Sun range right of the window direction",
+              "shade_elevation_min": "Sun elevation from",
+              "shade_elevation_max": "Sun elevation up to",
+              "shade_lux_sensor": "Illuminance sensor",
+              "shade_lux": "Illuminance threshold",
+              "shade_lux_summer": "Illuminance threshold in summer",
+              "shade_delay": "Delay before shading",
+              "shade_return": "Delay before moving back",
+              "shade_position": "Shading position (open)"
+            },
+            "data_description": {
+              "shade_azimuth": "Direction the window faces, seen from inside: north 0°, east 90°, south 180°, west 270°.",
+              "shade_range_left": "Degrees left (seen from inside) of the window direction that still count as sun on the window.",
+              "shade_range_right": "Degrees right of the window direction.",
+              "shade_elevation_min": "Below this, e.g. neighbouring houses or trees block the sun.",
+              "shade_elevation_max": "Above this, e.g. a roof overhang blocks the sun.",
+              "shade_lux_sensor": "Empty = the illuminance sensor from “Illuminance”.",
+              "shade_lux_summer": "0 = off. Higher than the threshold: the threshold moves over the year from winter to summer value.",
+              "shade_delay": "Sun on the window and illuminance above the threshold for this long.",
+              "shade_return": "Sun gone or illuminance below the threshold for this long.",
+              "shade_position": "0 % = fully closed, 100 % = fully open."
+            }
+          },
+          "lock_section": {
+            "name": "Lock",
+            "description": "With the “Lock” switch, schedule and shading do not move this cover. Buttons and the card still work. Nothing is caught up when unlocking.",
+            "data": {
+              "lock_position": "Position when locked (open)"
+            },
+            "data_description": {
+              "lock_position": "Empty = stay where it is. Otherwise the cover moves there once when the lock is switched on, e.g. 100 % for window cleaning."
+            }
+          },
           "notify_section": {
             "name": "Notifications",
             "description": "If the cover is unavailable for a while or a scheduled move could not run, a notice appears under Settings → Repairs. It disappears by itself.",
@@ -164,6 +204,16 @@
               "groups": "Pick a name and the covers. Renaming a group creates a new entity; the old one is removed."
             }
           },
+          "hub_access_section": {
+            "name": "Who can change settings",
+            "description": "Administrators always can. Pick additional users who may change the settings of the hub and all covers right in the card (gear at the top right). No selection = administrators only.",
+            "data": {
+              "settings_users": "Users"
+            },
+            "data_description": {
+              "settings_users": "Everyone else gets no gear in the card; Home Assistant also checks the permission on every save."
+            }
+          },
           "hub_presets_section": {
             "name": "Position buttons",
             "description": "These buttons show up in all cover cards and in the hub.",
@@ -191,11 +241,18 @@
   "entity": {
     "binary_sensor": {
       "connection": { "name": "Connection" },
-      "problem": { "name": "Problem" }
+      "problem": { "name": "Problem" },
+      "sun_on_window": {
+        "name": "Sun on window",
+        "state_attributes": {
+          "shading": { "name": "Shading", "state": { "off": "Off", "automation_off": "Automation off", "locked": "Locked", "night": "Not daytime", "no_lux": "No illuminance value", "blocked": "Contact open", "ready": "Ready", "waiting_shade": "Waiting to shade", "shaded": "Shaded", "waiting_return": "Waiting to move back" } }
+        }
+      }
     },
     "switch": {
       "automation": { "name": "Automation" },
       "contact_lock": { "name": "Contact lock" },
+      "lock": { "name": "Lock" },
       "automation_all": { "name": "Automation (all)" }
     },
     "select": {
@@ -203,6 +260,13 @@
     },
     "sensor": {
       "next_action": { "name": "Next move" },
+      "target_position": {
+        "name": "Target position",
+        "state_attributes": {
+          "reason": { "name": "Reason", "state": { "schedule": "Schedule", "shade": "Shading", "lock": "Lock", "vent": "Vent", "automation_off": "Automation off" } },
+          "shading": { "name": "Shading", "state": { "off": "Off", "automation_off": "Automation off", "locked": "Locked", "night": "Not daytime", "no_lux": "No illuminance value", "blocked": "Contact open", "ready": "Ready", "waiting_shade": "Waiting to shade", "shaded": "Shaded", "waiting_return": "Waiting to move back" } }
+        }
+      },
       "hub": { "name": "Schedules" }
     },
     "number": {

@@ -5,6 +5,7 @@ import asyncio
 import copy
 from datetime import date, datetime, time, timedelta
 import logging
+import math
 import re
 from typing import Any, Callable
 
@@ -49,6 +50,27 @@ from .const import (
     CONF_FREE_CALENDARS,
     CONF_FREE_DAY_PLAN,
     CONF_INVERT,
+    CONF_LOCK_POSITION,
+    CONF_SHADE,
+    CONF_SHADE_AZIMUTH,
+    CONF_SHADE_DELAY,
+    CONF_SHADE_ELEV_MAX,
+    CONF_SHADE_ELEV_MIN,
+    CONF_SHADE_LUX,
+    CONF_SHADE_LUX_SENSOR,
+    CONF_SHADE_LUX_SUMMER,
+    CONF_SHADE_POSITION,
+    CONF_SHADE_RANGE_LEFT,
+    CONF_SHADE_RANGE_RIGHT,
+    CONF_SHADE_RETURN,
+    DEFAULT_SHADE_AZIMUTH,
+    DEFAULT_SHADE_DELAY,
+    DEFAULT_SHADE_ELEV_MAX,
+    DEFAULT_SHADE_ELEV_MIN,
+    DEFAULT_SHADE_LUX,
+    DEFAULT_SHADE_POSITION,
+    DEFAULT_SHADE_RANGE,
+    DEFAULT_SHADE_RETURN,
     CONF_PROFILE_CALENDAR,
     DEFAULT_FREE_DAY_PLAN,
     CONF_LUX_SENSOR,
@@ -312,6 +334,28 @@ class CoverScheduleCoordinator:
         self._free_dates: dict[date, tuple[str, str, str]] = {}
         self._cal_events: list[tuple[datetime, datetime, str]] = []
         self.invert = bool(opts.get(CONF_INVERT, False))
+        # Beschattung tagsüber (standardmäßig aus)
+        self.shade = bool(opts.get(CONF_SHADE, False))
+        self.shade_azimuth = _clamp_int(opts.get(CONF_SHADE_AZIMUTH), 0, 359, DEFAULT_SHADE_AZIMUTH)
+        self.shade_left = _clamp_int(opts.get(CONF_SHADE_RANGE_LEFT), 0, 90, DEFAULT_SHADE_RANGE)
+        self.shade_right = _clamp_int(opts.get(CONF_SHADE_RANGE_RIGHT), 0, 90, DEFAULT_SHADE_RANGE)
+        self.shade_elev_min = _clamp_int(opts.get(CONF_SHADE_ELEV_MIN), 0, 90, DEFAULT_SHADE_ELEV_MIN)
+        self.shade_elev_max = max(
+            self.shade_elev_min, _clamp_int(opts.get(CONF_SHADE_ELEV_MAX), 0, 90, DEFAULT_SHADE_ELEV_MAX)
+        )
+        self.shade_lux_sensor: str | None = opts.get(CONF_SHADE_LUX_SENSOR) or None
+        self.shade_lux = _clamp_int(opts.get(CONF_SHADE_LUX), 0, 200000, DEFAULT_SHADE_LUX)
+        self.shade_lux_summer = _clamp_int(opts.get(CONF_SHADE_LUX_SUMMER), 0, 200000, 0)
+        self.shade_delay = _clamp_int(opts.get(CONF_SHADE_DELAY), 0, 7200, DEFAULT_SHADE_DELAY)
+        self.shade_return = _clamp_int(opts.get(CONF_SHADE_RETURN), 0, 14400, DEFAULT_SHADE_RETURN)
+        self.shade_position = _clamp_int(opts.get(CONF_SHADE_POSITION), 0, 100, DEFAULT_SHADE_POSITION)
+        lock_pos = opts.get(CONF_LOCK_POSITION)
+        self.lock_position: int | None = (
+            None if lock_pos in (None, "") else _clamp_int(lock_pos, 0, 100, 0)
+        )
+        self._shade_since: datetime | None = None
+        self._shade_phase = "off"
+        self._shade_key: tuple | None = None
         # Ausfall-Meldung: fehlende Option = an
         self.outage_issue = bool(opts.get(CONF_OUTAGE_ISSUE, True))
         self.outage_minutes = max(1, int(opts.get(CONF_OUTAGE_MINUTES, DEFAULT_OUTAGE_MINUTES)))
@@ -347,6 +391,10 @@ class CoverScheduleCoordinator:
             "profiles": profiles,
             "done": stored.get("done") or {},
             "pending_close": bool(stored.get("pending_close", False)),
+            # Sperre: Automatik fährt nicht (Taster und Karte schon)
+            "lock": bool(stored.get("lock", False)),
+            # laufende Beschattung: {"prev": Position davor, "set": Beschattungsposition, "since": …}
+            "shade_active": stored.get("shade_active") if self.shade else None,
         }
         self.last_action = stored.get("last_action")
         if (self.last_action or {}).get("action") == "skipped":
@@ -360,9 +408,10 @@ class CoverScheduleCoordinator:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, self.contacts, self._on_contact_change)
             )
-        if self.lux_sensor:
+        lux_entities = [e for e in (self.lux_sensor, self.shade_lux_sensor if self.shade else None) if e]
+        if lux_entities:
             self._unsubs.append(
-                async_track_state_change_event(self.hass, [self.lux_sensor], self._on_lux_change)
+                async_track_state_change_event(self.hass, list(dict.fromkeys(lux_entities)), self._on_lux_change)
             )
         # Profile, auf die Kalender-Regeln verweisen (z. B. „Ferien“), bei Bedarf anlegen
         await self.async_ensure_profiles(
@@ -802,10 +851,15 @@ class CoverScheduleCoordinator:
             if fire:
                 self._mark_done(today, kind, ev)
                 changed = True
-                if self.automation:
+                if kind == "close":
+                    # Abends übernimmt der Zeitplan; eine laufende Beschattung endet ohne Rückfahrt
+                    self.data["shade_active"] = None
+                # Sperre: Termin gilt als erledigt, gefahren wird nicht
+                if self.automation and not self.locked:
                     self.hass.async_create_task(self._async_run(kind, ev["position"]))
         if changed:
             self.changed()
+        self._shade_evaluate(now)
 
     async def _async_run(self, kind: str, position: int) -> None:
         # Vermerkt wird nur, was wirklich geschickt wurde ("skipped", wenn die Jalousie fehlte)
@@ -830,7 +884,7 @@ class CoverScheduleCoordinator:
         # geplante Fahrt nicht ausgeführt (Jalousie fehlte) → Problem, bis eine Fahrt wieder klappt
         if action == "skipped":
             self.failed_move = {"time": dt_util.now().isoformat(timespec="seconds"), "position": position}
-        elif action in ("open", "close", "vent"):
+        elif action in ("open", "close", "vent", "shade", "shade_end", "lock"):
             self.failed_move = None
         self.last_action = {
             "action": action,
@@ -940,7 +994,7 @@ class CoverScheduleCoordinator:
         if self.contacts_open() or not self.data.get("pending_close"):
             return
         self.data["pending_close"] = False
-        if self.automation:
+        if self.automation and not self.locked:
             pos = self.active_profile["close_position"]
             self.hass.async_create_task(self.async_set_position(pos))
             self._record("close", pos)
@@ -956,6 +1010,199 @@ class CoverScheduleCoordinator:
     def set_automation(self, on: bool) -> None:
         self.data["automation"] = bool(on)
         self.changed()
+
+    # ---------------------------------------------------------- Sperre
+    @property
+    def locked(self) -> bool:
+        return bool(self.data.get("lock", False))
+
+    def set_lock(self, on: bool) -> None:
+        """Sperre: Zeitplan und Beschattung fahren nicht. Mit „Position bei Sperre“ fährt die
+        Jalousie beim Einschalten einmal dorthin. Beim Ausschalten wird nichts nachgeholt."""
+        self.data["lock"] = bool(on)
+        if on:
+            self.data["shade_active"] = None
+            self._shade_since = None
+        self.changed()
+        if on and self.lock_position is not None:
+            self.hass.async_create_task(self._async_move(self.lock_position, "lock"))
+
+    async def _async_move(self, position: int, action: str) -> None:
+        ok = await self.async_set_position(position)
+        self._record(action if ok else "skipped", position)
+
+    # ---------------------------------------------------------- Beschattung
+    def cover_position(self) -> int | None:
+        state = self.hass.states.get(self.cover_entity)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        pos = state.attributes.get("current_position")
+        if pos is None:
+            return 100 if state.state == "open" else 0 if state.state == "closed" else None
+        try:
+            return int(pos)
+        except (TypeError, ValueError):
+            return None
+
+    def sun_position(self) -> tuple[float, float] | None:
+        """(Richtung, Höhe) der Sonne aus sun.sun."""
+        state = self.hass.states.get("sun.sun")
+        try:
+            return float(state.attributes["azimuth"]), float(state.attributes["elevation"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+
+    def sun_on_window(self) -> bool:
+        """Sonne im eingestellten Bereich: Richtung (links/rechts der Fensterrichtung) und Höhe."""
+        sun = self.sun_position()
+        if sun is None:
+            return False
+        azimuth, elevation = sun
+        diff = ((azimuth - self.shade_azimuth + 540) % 360) - 180  # links negativ, rechts positiv
+        return (
+            -self.shade_left <= diff <= self.shade_right
+            and elevation > 0
+            and self.shade_elev_min <= elevation <= self.shade_elev_max
+        )
+
+    def shade_lux_value(self) -> float | None:
+        sensor = self.shade_lux_sensor or self.lux_sensor
+        state = self.hass.states.get(sensor) if sensor else None
+        try:
+            return float(state.state) if state else None
+        except (TypeError, ValueError):
+            return None
+
+    def shade_threshold(self, day: date | None = None) -> int:
+        """Schwelle; mit Sommer-Schwelle wandert sie übers Jahr (Winteranfang = Schwelle, Sommeranfang = Sommer-Schwelle)."""
+        if self.shade_lux_summer <= self.shade_lux:
+            return self.shade_lux
+        day = day or dt_util.now().date()
+        f = (1 - math.cos(2 * math.pi * (day.timetuple().tm_yday - 355) / 365.25)) / 2
+        if (self.hass.config.latitude or 0) < 0:
+            f = 1 - f  # Südhalbkugel
+        return int(round(self.shade_lux + (self.shade_lux_summer - self.shade_lux) * f))
+
+    @property
+    def shade_phase(self) -> str:
+        """off, automation_off, locked, night, no_lux, blocked, ready, waiting_shade, shaded, waiting_return."""
+        return self._shade_phase
+
+    def shade_next(self) -> datetime | None:
+        """Wann die laufende Wartezeit (Beschatten oder Zurückfahren) abläuft."""
+        if self._shade_since is None:
+            return None
+        if self._shade_phase == "waiting_shade":
+            return self._shade_since + timedelta(seconds=self.shade_delay)
+        if self._shade_phase == "waiting_return":
+            return self._shade_since + timedelta(seconds=self.shade_return)
+        return None
+
+    @callback
+    def _shade_evaluate(self, now: datetime) -> None:
+        """Beschattung tagsüber: nur bei eingeschalteter Automatik, ohne Sperre, zwischen Öffnen und
+        Schließen laut Zeitplan. Fährt nur nach unten und nur auf die Position von vorher zurück,
+        wenn die Jalousie inzwischen nicht von Hand verstellt wurde."""
+        active = self.data.get("shade_active")
+        if not self.shade or not self.automation or self.locked:
+            phase = "off" if not self.shade else "locked" if self.locked else "automation_off"
+            if active:
+                self.data["shade_active"] = None
+                self._save()
+            self._shade_since = None
+            self._shade_notify(phase)
+            return
+        done = self._done_for(now.date())
+        if not done.get("open") or done.get("close"):
+            # vor dem Öffnen oder nach dem Schließen: Zeitplan hat Vorrang
+            if active:
+                self.data["shade_active"] = None
+                self._save()
+            self._shade_since = None
+            self._shade_notify("night")
+            return
+        lux = self.shade_lux_value()
+        if lux is None and not active:
+            self._shade_since = None
+            self._shade_notify("no_lux")
+            return
+        want = self.sun_on_window() and lux is not None and lux >= self.shade_threshold(now.date())
+        if not active:
+            if not want:
+                self._shade_since = None
+                self._shade_notify("ready")
+                return
+            if self._shade_since is None:
+                self._shade_since = now
+            if now - self._shade_since < timedelta(seconds=self.shade_delay):
+                self._shade_notify("waiting_shade")
+                return
+            if self.contacts and self.contact_lock and self.contacts_open():
+                # Fenster oder Tür offen: nicht beschatten (Aussperrschutz)
+                self._shade_notify("blocked")
+                return
+            self._shade_since = None
+            cur = self.cover_position()
+            if cur is not None and cur <= self.shade_position:
+                # schon weit genug zu: nichts fahren, auch später nichts zurückfahren
+                self.data["shade_active"] = {"prev": None, "set": None, "since": now.isoformat()}
+            else:
+                self.data["shade_active"] = {"prev": cur, "set": self.shade_position, "since": now.isoformat()}
+                self.hass.async_create_task(self._async_move(self.shade_position, "shade"))
+            self._save()
+            self._shade_notify("shaded", force=True)
+            return
+        if want:
+            self._shade_since = None
+            self._shade_notify("shaded")
+            return
+        if self._shade_since is None:
+            self._shade_since = now
+        if now - self._shade_since < timedelta(seconds=self.shade_return):
+            self._shade_notify("waiting_return")
+            return
+        self._shade_since = None
+        self.data["shade_active"] = None
+        self._save()
+        cur = self.cover_position()
+        state = self.hass.states.get(self.cover_entity)
+        moving = state is not None and state.state in ("opening", "closing")
+        if (
+            active.get("prev") is not None
+            and active.get("set") is not None
+            and cur is not None
+            and abs(cur - int(active["set"])) <= 3
+            and not moving
+        ):
+            self.hass.async_create_task(self._async_move(int(active["prev"]), "shade_end"))
+        self._shade_notify("ready", force=True)
+
+    @callback
+    def _shade_notify(self, phase: str, force: bool = False) -> None:
+        """Sensoren nur bei echten Änderungen neu schreiben (nicht jede Minute)."""
+        self._shade_phase = phase
+        key = (phase, self.sun_on_window() if self.shade else None, self.target_position())
+        if force or key != self._shade_key:
+            self._shade_key = key
+            self.changed(save=False)
+
+    def target_position(self) -> tuple[int | None, str]:
+        """Position, die die Automatik gerade will, und warum: lock, automation_off, shade, vent, schedule."""
+        if self.locked:
+            return (self.lock_position if self.lock_position is not None else self.cover_position()), "lock"
+        if not self.automation:
+            return None, "automation_off"
+        active = self.data.get("shade_active")
+        if active:
+            return (active.get("set") if active.get("set") is not None else self.cover_position()), "shade"
+        today = dt_util.now().date()
+        plan = self.plan_for(today)
+        if self.data.get("pending_close") and self.contacts_open():
+            return max(self.vent_position, plan["close"]["position"]), "vent"
+        done = self._done_for(today)
+        if done.get("open") and not done.get("close"):
+            return plan["open"]["position"], "schedule"
+        return plan["close"]["position"], "schedule"
 
     def set_contact_lock(self, on: bool) -> None:
         self.data["contact_lock"] = bool(on)
@@ -1122,6 +1369,10 @@ class CoverScheduleCoordinator:
             # nächste Fahrt mit Uhrzeit und Tag (kann morgen oder später sein)
             "next_at": dt_util.as_local(nxt[1]).strftime("%H:%M") if nxt else None,
             "next_date": dt_util.as_local(nxt[1]).date().isoformat() if nxt else None,
+            # Ziel der nächsten Fahrt in % offen (z. B. 0 = schließen)
+            "next_position": self.plan_for(dt_util.as_local(nxt[1]).date())[nxt[0]]["position"] if nxt else None,
+            "locked": self.locked,
+            "shade_phase": self.shade_phase if self.shade else None,
             "presets": self.presets,
             "contacts": self.contacts,
             "contacts_open": self.contacts_open(),

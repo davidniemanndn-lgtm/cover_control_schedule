@@ -27,6 +27,8 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 - **Profiles:** e.g. *Normal*, *Vacation*, *Home office*. Switch with one tap, or give a profile a **period** (e.g. *Vacation 20.12.–27.12.*) to switch automatically.
 - **Calendar-based profiles:** choose *Calendar-based* and every day with an event in one of the hub's calendars (e.g. vacation, school holidays, public holidays) uses the assigned profile, otherwise *Normal*. Or pick a fixed profile and the calendars are ignored. The hub writes its calendar rules into every cover; single covers can differ (with a confirmation).
 - **Window and door contacts:** while a contact is open, the schedule does not close the cover (optionally only down to a vent position). Closing is caught up once all contacts are closed.
+- **Shading during the day** (optional, off by default): window direction, sun range (left/right, elevation from–to), illuminance threshold (optionally moving over the year from a winter to a summer value) with delays. Moves down to the shading position and later back to the previous position unless someone moved the cover meanwhile. Only with automation on, between opening and closing, and never while a window contact is open.
+- **Lock** switch per cover: schedule and shading do not move it; optionally move once to a fixed position (e.g. for window cleaning).
 - **Manual control always wins until the next event:** the automation keeps running; turn it off per cover if needed.
 - **Position buttons** (e.g. 25 %, 50 %, 75 %, 100 %), defined once in the hub or per cover.
 - **Cover card**: up/stop/down, position slider, position buttons (always or never, set in the card editor) and a schedule section with the **automation** switch (tap the chevron). Built once and only updated afterwards: no flickering buttons, no lost clicks.
@@ -35,6 +37,7 @@ A Home Assistant integration with dashboard cards to control blinds and shutters
 - **Cover entity *All covers*** (own device): opens, closes, stops or sets all covers with a schedule at once, e.g. for Alexa or Google.
 - **Cover groups** in the hub: name a group and pick covers; each group becomes its own device with one cover entity.
 - **User permissions:** choose per card which users may expand the schedule (cover card) or the hub (hub card), following the shared user-permission scheme (see below).
+- **Settings in the card:** a gear in the cover and hub card opens the same settings as *Configure*, for admins and for the users chosen in the hub under *Who can change settings*.
 - **Colours:** global card colours in the hub; every card editor chooses *Like hub*, *Default* (blue icons, white text) or *Custom*, and the colour picker shows the colour in use.
 - **Design:** *Automatic (follows Home Assistant)*, *Dark* or *Light*.
 - **German and English.**
@@ -179,6 +182,36 @@ schedule_visible_mode: only
 
 No selection = all users.
 
+### Who can change settings
+
+The gear at the top right of the cover card and the hub card opens the settings of that cover or of the hub: the same fields, checks and questions as *Settings → Devices & services → Configure*. After saving, the entry reloads.
+
+| Area | Option | Key |
+|---|---|---|
+| Who can change settings | Administrators only (default, no selection) | – |
+| | Additional users | `settings_users: [<user_id>, ...]` in the options of *Cover Control & Schedule – Hub* |
+
+Only administrators can change this list (hub → *Configure* → *Who can change settings*). Home Assistant checks the permission on every save (WebSocket `cover_control_schedule/settings/get` and `/set`); the card only hides the gear.
+
+## Shading and lock
+
+Cover → *Configure* → **Shading** (off by default):
+
+| Option | Default |
+|---|---|
+| Window direction (north 0°, east 90°, south 180°, west 270°) | 180° |
+| Sun range left / right of the window direction | 90° / 90° |
+| Sun elevation from / up to | 0° / 90° |
+| Illuminance sensor (empty = the one from *Illuminance*) | – |
+| Illuminance threshold | 30,000 lx |
+| Illuminance threshold in summer (0 = off) | 0 |
+| Delay before shading / before moving back | 120 s / 900 s |
+| Shading position (open) | 25 % |
+
+Shading only runs with automation on, without lock, between today's opening and closing, and not while a window or door contact is open. It only moves down, and moves back only if the cover is still at the shading position.
+
+Cover → *Configure* → **Lock**: *Position when locked* (empty = stay). The switch **Lock** stops schedule and shading for this cover; buttons and the card still work. Nothing is caught up when unlocking.
+
 ## Outage notice
 
 If a cover is unavailable for longer than the delay, or a scheduled move could not run because the cover was unavailable, a notice appears under **Settings → Repairs** (one per cover). It is **on by default**, names the cover and since when, and disappears by itself once the cover is back (or after the next successful move). No notice right after a restart: it only appears after the delay.
@@ -196,11 +229,14 @@ For automations every cover has two diagnostic binary sensors: **Connection** (`
 |---|---|
 | `switch.*_automation` | Automation on/off |
 | `select.*_profile` | Base profile (a profile with a running period overrides it) |
-| `sensor.*_next_move` | Next scheduled move (timestamp). Its attributes feed the cards. |
+| `sensor.*_next_move` | Next scheduled move (timestamp), with `next_action` and `next_position` (target in % open). Its attributes feed the cards. |
 | `switch.*_contact_lock` | Only with contacts: pause the contact lock |
 | `number.*_illuminance_open` / `_close` | Only with an illuminance sensor: thresholds of the active profile |
 | `binary_sensor.*_connection` | Cover reachable (diagnostic) |
 | `binary_sensor.*_problem` | Outage or missed scheduled move (diagnostic) |
+| `switch.*_lock` | Lock: schedule and shading do not move the cover |
+| `sensor.*_target_position` | Position the automation wants right now (% open); attribute `reason`: `schedule`, `shade`, `lock`, `vent`, `automation_off` |
+| `binary_sensor.*_sun_on_window` | Only with shading: sun within the window's direction and elevation range; attributes with sun position, illuminance, threshold and shading state |
 
 The hub has `switch.*_automation_all`, a sensor with the number of schedules, and the cover **All covers** (own device) that controls every scheduled cover at once.
 

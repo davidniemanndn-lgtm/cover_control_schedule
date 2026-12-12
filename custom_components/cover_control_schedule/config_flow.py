@@ -1,6 +1,8 @@
 """Einrichtung: Zentrale (automatisch) und je Jalousie ein Eintrag."""
 from __future__ import annotations
 
+import re
+
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -19,6 +21,27 @@ from .const import (
     CONF_FREE_CALENDARS,
     CONF_FREE_DAY_PLAN,
     CONF_INVERT,
+    CONF_LOCK_POSITION,
+    CONF_SHADE,
+    CONF_SHADE_AZIMUTH,
+    CONF_SHADE_DELAY,
+    CONF_SHADE_ELEV_MAX,
+    CONF_SHADE_ELEV_MIN,
+    CONF_SHADE_LUX,
+    CONF_SHADE_LUX_SENSOR,
+    CONF_SHADE_LUX_SUMMER,
+    CONF_SHADE_POSITION,
+    CONF_SHADE_RANGE_LEFT,
+    CONF_SHADE_RANGE_RIGHT,
+    CONF_SHADE_RETURN,
+    DEFAULT_SHADE_AZIMUTH,
+    DEFAULT_SHADE_DELAY,
+    DEFAULT_SHADE_ELEV_MAX,
+    DEFAULT_SHADE_ELEV_MIN,
+    DEFAULT_SHADE_LUX,
+    DEFAULT_SHADE_POSITION,
+    DEFAULT_SHADE_RANGE,
+    DEFAULT_SHADE_RETURN,
     CONF_OUTAGE_ISSUE,
     CONF_OUTAGE_MINUTES,
     DEFAULT_OUTAGE_MINUTES,
@@ -28,6 +51,8 @@ from .const import (
     CONF_NAME,
     CONF_OWN_PRESETS,
     CONF_GROUPS,
+    CONF_SETTINGS_USERS,
+    CTX_ADMIN,
     CONF_PRESETS,
     CONF_VENT_POSITION,
     DEFAULT_CONTACT_CLOSE_DELAY,
@@ -152,10 +177,21 @@ SECTIONS = {
     "calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
     "display_section": (CONF_INVERT,),
     "notify_section": (CONF_OUTAGE_ISSUE, CONF_OUTAGE_MINUTES),
+    "shade_section": (
+        CONF_SHADE, CONF_SHADE_AZIMUTH, CONF_SHADE_RANGE_LEFT, CONF_SHADE_RANGE_RIGHT, CONF_SHADE_ELEV_MIN,
+        CONF_SHADE_ELEV_MAX, CONF_SHADE_LUX_SENSOR, CONF_SHADE_LUX, CONF_SHADE_LUX_SUMMER, CONF_SHADE_DELAY,
+        CONF_SHADE_RETURN, CONF_SHADE_POSITION,
+    ),
+    "lock_section": (CONF_LOCK_POSITION,),
     "presets_section": (CONF_OWN_PRESETS, CONF_PRESETS),
 }
 # Felder, die leer bleiben dürfen und dann ganz aus den Optionen verschwinden
-_OPTIONAL_ENTITIES = (CONF_LUX_SENSOR, CONF_PROFILE_CALENDAR)
+_OPTIONAL_ENTITIES = (CONF_LUX_SENSOR, CONF_PROFILE_CALENDAR, CONF_SHADE_LUX_SENSOR)
+# Zahlen der Beschattung als ganze Zahlen speichern
+_SHADE_INTS = (
+    CONF_SHADE_AZIMUTH, CONF_SHADE_RANGE_LEFT, CONF_SHADE_RANGE_RIGHT, CONF_SHADE_ELEV_MIN, CONF_SHADE_ELEV_MAX,
+    CONF_SHADE_LUX, CONF_SHADE_LUX_SUMMER, CONF_SHADE_DELAY, CONF_SHADE_RETURN, CONF_SHADE_POSITION,
+)
 
 
 def _flatten(user_input: dict, previous: dict) -> dict:
@@ -255,6 +291,15 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
             data[CONF_OUTAGE_ISSUE] = bool(data.get(CONF_OUTAGE_ISSUE, True))
             data[CONF_OUTAGE_MINUTES] = int(data.get(CONF_OUTAGE_MINUTES, DEFAULT_OUTAGE_MINUTES))
             data.pop(CONF_OWN_CALENDAR_RULES, None)
+            # Beschattung (standardmäßig aus) und Sperre
+            data[CONF_SHADE] = bool(data.get(CONF_SHADE, False))
+            for key in _SHADE_INTS:
+                if data.get(key) is not None:
+                    data[key] = int(data[key])
+            if data.get(CONF_LOCK_POSITION) in (None, ""):
+                data.pop(CONF_LOCK_POSITION, None)
+            else:
+                data[CONF_LOCK_POSITION] = int(data[CONF_LOCK_POSITION])
             self._pending = data
             # Weicht die Jalousie dadurch neu von der Zentrale ab? Dann erst nachfragen.
             hub = hub_options(self.hass)
@@ -352,6 +397,37 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_OWN_PRESETS, default=bool(opts.get(CONF_OWN_PRESETS, False))): selector.BooleanSelector(),
             vol.Optional(CONF_PRESETS, **_suggested(opts, CONF_PRESETS)): PRESET_SELECTOR,
         }
+        def _num(key: str, default: int, lo: int, hi: int, step: int, unit: str):
+            return vol.Optional(key, default=int(opts.get(key, default))), selector.NumberSelector(
+                selector.NumberSelectorConfig(min=lo, max=hi, step=step, unit_of_measurement=unit, mode="box")
+            )
+
+        # Beschattung tagsüber (standardmäßig aus)
+        shade = dict(
+            [
+                (vol.Optional(CONF_SHADE, default=bool(opts.get(CONF_SHADE, False))), selector.BooleanSelector()),
+                _num(CONF_SHADE_AZIMUTH, DEFAULT_SHADE_AZIMUTH, 0, 359, 1, "°"),
+                _num(CONF_SHADE_RANGE_LEFT, DEFAULT_SHADE_RANGE, 0, 90, 1, "°"),
+                _num(CONF_SHADE_RANGE_RIGHT, DEFAULT_SHADE_RANGE, 0, 90, 1, "°"),
+                _num(CONF_SHADE_ELEV_MIN, DEFAULT_SHADE_ELEV_MIN, 0, 90, 1, "°"),
+                _num(CONF_SHADE_ELEV_MAX, DEFAULT_SHADE_ELEV_MAX, 0, 90, 1, "°"),
+                (
+                    vol.Optional(CONF_SHADE_LUX_SENSOR, **_suggested(opts, CONF_SHADE_LUX_SENSOR)),
+                    selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="illuminance")),
+                ),
+                _num(CONF_SHADE_LUX, DEFAULT_SHADE_LUX, 0, 200000, 500, "lx"),
+                _num(CONF_SHADE_LUX_SUMMER, 0, 0, 200000, 500, "lx"),
+                _num(CONF_SHADE_DELAY, DEFAULT_SHADE_DELAY, 0, 7200, 10, "s"),
+                _num(CONF_SHADE_RETURN, DEFAULT_SHADE_RETURN, 0, 14400, 10, "s"),
+                _num(CONF_SHADE_POSITION, DEFAULT_SHADE_POSITION, 0, 100, 1, "%"),
+            ]
+        )
+        # Sperre: leer = stehen bleiben
+        lock = {
+            vol.Optional(CONF_LOCK_POSITION, **_suggested(opts, CONF_LOCK_POSITION)): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=0, max=100, step=1, unit_of_measurement="%", mode="box")
+            ),
+        }
         # Abschnitte mit Inhalt aufgeklappt, sonst eingeklappt
         schema = vol.Schema(
             dict(
@@ -359,6 +435,8 @@ class CoverOptionsFlow(config_entries.OptionsFlow):
                     _section("contacts_section", contacts, collapsed=not opts.get(CONF_CONTACTS)),
                     _section("lux_section", lux, collapsed=not opts.get(CONF_LUX_SENSOR)),
                     _section("calendar_section", calendars, collapsed=not rules_now),
+                    _section("shade_section", shade, collapsed=not opts.get(CONF_SHADE)),
+                    _section("lock_section", lock, collapsed=opts.get(CONF_LOCK_POSITION) is None),
                     _section("display_section", display, collapsed=not opts.get(CONF_INVERT)),
                     _section("presets_section", presets, collapsed=not opts.get(CONF_OWN_PRESETS)),
                     _section("notify_section", notify, collapsed=True),
@@ -373,7 +451,24 @@ HUB_SECTIONS = {
     "hub_presets_section": (CONF_PRESETS,),
     "hub_calendar_section": (CONF_CALENDAR_RULES, CONF_PROFILE_CALENDAR),
     "hub_colors_section": ("icon_color", "text_color"),
+    "hub_access_section": (CONF_SETTINGS_USERS,),
 }
+
+# Dienst-Konten, die in der Benutzerliste nichts zu suchen haben (wie in der Karte)
+_SERVICE_NAMES = re.compile(r"^(claude|mqtt|mqtt[-_ ]?user|node[-_ ]?red|esphome|zigbee2mqtt|music assistant|home assistant.*)$", re.I)
+
+
+async def _user_options(hass) -> list[dict]:
+    """Benutzer ohne Admin-Rechte (Admins dürfen ohnehin alles)."""
+    users = await hass.auth.async_get_users()
+    return sorted(
+        (
+            {"value": u.id, "label": u.name or u.id}
+            for u in users
+            if not u.system_generated and u.is_active and not u.is_admin and not _SERVICE_NAMES.match(u.name or "")
+        ),
+        key=lambda o: o["label"].lower(),
+    )
 
 
 class HubOptionsFlow(config_entries.OptionsFlow):
@@ -382,6 +477,11 @@ class HubOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         return await self.async_step_hub(user_input)
+
+    @property
+    def _admin(self) -> bool:
+        """Der normale Dialog ist nur für Admins; aus der Karte steht es im Kontext."""
+        return bool(self.context.get(CTX_ADMIN, True))
 
     def _cover_entries(self):
         return [
@@ -417,6 +517,14 @@ class HubOptionsFlow(config_entries.OptionsFlow):
                     data.pop(key, None)
                 else:
                     data[key] = [int(v) for v in value][:3]
+            # „Wer darf Einstellungen ändern“: nur Admins; fehlt der Abschnitt, bleibt die Liste
+            access = user_input.get("hub_access_section")
+            if self._admin and isinstance(access, dict):
+                users = [u for u in access.get(CONF_SETTINGS_USERS) or [] if isinstance(u, str) and u]
+                if users:
+                    data[CONF_SETTINGS_USERS] = users
+                else:
+                    data.pop(CONF_SETTINGS_USERS, None)
             self._pending = data
             old_rules = normalize_rules(opts.get(CONF_CALENDAR_RULES))
             changed = _rules_key(data[CONF_CALENDAR_RULES]) != _rules_key(old_rules) or data.get(
@@ -454,16 +562,26 @@ class HubOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("text_color", **_suggested(opts, "text_color")): selector.ColorRGBSelector(),
             vol.Optional("reset_colors", default=False): selector.BooleanSelector(),
         }
-        schema = vol.Schema(
-            dict(
-                [
-                    _section("hub_calendar_section", calendars, collapsed=False),
-                    _section("hub_groups_section", groups, collapsed=False),
-                    _section("hub_presets_section", presets, collapsed=True),
-                    _section("hub_colors_section", colors, collapsed=True),
-                ]
-            )
-        )
+        sections = [
+            _section("hub_calendar_section", calendars, collapsed=False),
+            _section("hub_groups_section", groups, collapsed=False),
+            _section("hub_presets_section", presets, collapsed=True),
+            _section("hub_colors_section", colors, collapsed=True),
+        ]
+        if self._admin:
+            # Standard: leer = nur Administratoren. Gelöschte oder inzwischen Admin gewordene
+            # Benutzer fallen aus der Vorbelegung, sonst ließe sich der Dialog nicht speichern.
+            user_opts = await _user_options(self.hass)
+            known = {o["value"] for o in user_opts}
+            access = {
+                vol.Optional(
+                    CONF_SETTINGS_USERS, default=[u for u in opts.get(CONF_SETTINGS_USERS) or [] if u in known]
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=user_opts, multiple=True, mode=selector.SelectSelectorMode.LIST)
+                ),
+            }
+            sections.append(_section("hub_access_section", access, collapsed=not opts.get(CONF_SETTINGS_USERS)))
+        schema = vol.Schema(dict(sections))
         return self.async_show_form(step_id="hub", data_schema=schema)
 
     async def async_step_hub_confirm(self, user_input=None):

@@ -78,6 +78,46 @@
               "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen (z. B. „Urlaub“)."
             }
           },
+          "shade_section": {
+            "name": "Beschattung",
+            "description": "Fährt die Jalousie tagsüber auf die Beschattungsposition, wenn die Sonne auf das Fenster scheint und es hell genug ist. Nur bei eingeschalteter Automatik, ohne Sperre und zwischen Öffnen und Schließen laut Zeitplan. Die Jalousie fährt dafür nur nach unten und später auf die Position von vorher zurück, wenn sie inzwischen niemand verstellt hat. Bei offenem Fenster- oder Türkontakt wird nicht beschattet.",
+            "data": {
+              "shade": "Beschattung einschalten",
+              "shade_azimuth": "Fensterrichtung",
+              "shade_range_left": "Sonnenbereich links der Fensterrichtung",
+              "shade_range_right": "Sonnenbereich rechts der Fensterrichtung",
+              "shade_elevation_min": "Sonnenhöhe ab",
+              "shade_elevation_max": "Sonnenhöhe bis",
+              "shade_lux_sensor": "Helligkeitssensor",
+              "shade_lux": "Helligkeitsschwelle",
+              "shade_lux_summer": "Helligkeitsschwelle im Sommer",
+              "shade_delay": "Wartezeit bis zum Beschatten",
+              "shade_return": "Wartezeit bis zum Zurückfahren",
+              "shade_position": "Beschattungsposition (offen)"
+            },
+            "data_description": {
+              "shade_azimuth": "Himmelsrichtung, in die das Fenster von innen gesehen zeigt: Norden 0°, Osten 90°, Süden 180°, Westen 270°.",
+              "shade_range_left": "So viele Grad links (von innen gesehen) der Fensterrichtung zählt die Sonne noch als „auf dem Fenster“.",
+              "shade_range_right": "So viele Grad rechts der Fensterrichtung.",
+              "shade_elevation_min": "Darunter verdecken z. B. Nachbarhäuser oder Bäume die Sonne.",
+              "shade_elevation_max": "Darüber hält z. B. ein Dachüberstand die Sonne ab.",
+              "shade_lux_sensor": "Leer = der Helligkeitssensor aus „Helligkeit“.",
+              "shade_lux_summer": "0 = aus. Größer als die Schwelle: Die Schwelle wandert übers Jahr von der Winter- zur Sommer-Schwelle.",
+              "shade_delay": "So lange muss die Sonne auf dem Fenster und die Helligkeit über der Schwelle sein.",
+              "shade_return": "So lange muss die Sonne weg oder die Helligkeit unter der Schwelle sein.",
+              "shade_position": "0 % = ganz zu, 100 % = ganz offen."
+            }
+          },
+          "lock_section": {
+            "name": "Sperre",
+            "description": "Mit dem Schalter „Sperre“ fahren Zeitplan und Beschattung diese Jalousie nicht. Taster und Karte funktionieren weiter. Beim Ausschalten wird nichts nachgeholt.",
+            "data": {
+              "lock_position": "Position bei Sperre (offen)"
+            },
+            "data_description": {
+              "lock_position": "Leer = stehen bleiben. Sonst fährt die Jalousie beim Einschalten der Sperre einmal dorthin, z. B. 100 % zum Fensterputzen."
+            }
+          },
           "notify_section": {
             "name": "Meldungen",
             "description": "Ist die Jalousie länger nicht erreichbar oder konnte eine geplante Fahrt nicht ausgeführt werden, erscheint eine Meldung unter Einstellungen → Reparaturen. Sie verschwindet von selbst.",
@@ -164,6 +204,16 @@
               "groups": "Name und Jalousien wählen. Benennst du eine Gruppe um, entsteht eine neue Entität; die alte wird entfernt."
             }
           },
+          "hub_access_section": {
+            "name": "Wer darf Einstellungen ändern",
+            "description": "Administratoren dürfen immer. Hier wählst du zusätzliche Benutzer, die die Einstellungen der Zentrale und aller Jalousien direkt in der Karte ändern dürfen (Zahnrad oben rechts). Keine Auswahl = nur Administratoren.",
+            "data": {
+              "settings_users": "Benutzer"
+            },
+            "data_description": {
+              "settings_users": "Allen anderen zeigt die Karte kein Zahnrad; Home Assistant prüft die Berechtigung zusätzlich bei jedem Speichern."
+            }
+          },
           "hub_presets_section": {
             "name": "Positions-Taster",
             "description": "Diese Taster erscheinen in allen Jalousie-Karten und in der Zentrale.",
@@ -191,11 +241,18 @@
   "entity": {
     "binary_sensor": {
       "connection": { "name": "Verbindung" },
-      "problem": { "name": "Problem" }
+      "problem": { "name": "Problem" },
+      "sun_on_window": {
+        "name": "Sonne auf dem Fenster",
+        "state_attributes": {
+          "shading": { "name": "Beschattung", "state": { "off": "Aus", "automation_off": "Automatik aus", "locked": "Gesperrt", "night": "Nicht tagsüber", "no_lux": "Kein Helligkeitswert", "blocked": "Kontakt offen", "ready": "Bereit", "waiting_shade": "Wartet auf Beschattung", "shaded": "Beschattet", "waiting_return": "Wartet auf Rückfahrt" } }
+        }
+      }
     },
     "switch": {
       "automation": { "name": "Automatik" },
       "contact_lock": { "name": "Kontakt-Sperre" },
+      "lock": { "name": "Sperre" },
       "automation_all": { "name": "Automatik (alle)" }
     },
     "select": {
@@ -203,6 +260,13 @@
     },
     "sensor": {
       "next_action": { "name": "Nächste Fahrt" },
+      "target_position": {
+        "name": "Zielposition",
+        "state_attributes": {
+          "reason": { "name": "Grund", "state": { "schedule": "Zeitplan", "shade": "Beschattung", "lock": "Sperre", "vent": "Lüften", "automation_off": "Automatik aus" } },
+          "shading": { "name": "Beschattung", "state": { "off": "Aus", "automation_off": "Automatik aus", "locked": "Gesperrt", "night": "Nicht tagsüber", "no_lux": "Kein Helligkeitswert", "blocked": "Kontakt offen", "ready": "Bereit", "waiting_shade": "Wartet auf Beschattung", "shaded": "Beschattet", "waiting_return": "Wartet auf Rückfahrt" } }
+        }
+      },
       "hub": { "name": "Zeitpläne" }
     },
     "number": {

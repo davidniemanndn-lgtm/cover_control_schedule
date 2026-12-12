@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.20";
+  const VERSION = "2026.12.21";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -57,6 +57,8 @@
       set_slot: "Zeiten für alle setzen", set: "Setzen", result_skipped: "übersprungen", tap_hint: "Tippen: Profil wählen · Lange drücken: Zeitraum, Umbenennen, Löschen",
       nothing_selected: "Keine Jalousie ausgewählt.", new_in_selected: "Neues Profil in Auswahl",
       on: "Ein", off: "Aus", auto_count: "{n}/{m} an",
+      settings: "Einstellungen", settings_loading: "Einstellungen werden geladen …", settings_saved: "Gespeichert – die Einstellungen werden übernommen.",
+      settings_error: "Fehler", settings_denied: "Keine Berechtigung für die Einstellungen.", settings_confirm: "Rückfrage",
     },
     en: {
       closed: "Closed", open: "Open", open_pct: "% open", opening: "Opening …", closing: "Closing …",
@@ -102,6 +104,8 @@
       set_slot: "Set times for all", set: "Set", result_skipped: "skipped", tap_hint: "Tap: select profile · Long press: period, rename, delete",
       nothing_selected: "No cover selected.", new_in_selected: "New profile in selection",
       on: "On", off: "Off", auto_count: "{n}/{m} on",
+      settings: "Settings", settings_loading: "Loading settings …", settings_saved: "Saved – the settings are being applied.",
+      settings_error: "Error", settings_denied: "No permission for the settings.", settings_confirm: "Question",
     },
   };
   const GROUPS = {
@@ -221,6 +225,202 @@
       throw e;
     }
   }
+
+  // ------------------------------------------------------------------ Einstellungen in der Karte
+  // Gemeinsamer Benutzerrechte-Standard: Admins und die Benutzer aus „Wer darf Einstellungen ändern“
+  // (Optionen der Zentrale) sehen das Zahnrad. Die Integration prüft bei jedem Speichern selbst.
+  const _allowCache = new Map();
+  /** target: "hub" oder die cover.*-Entität. Ergebnis 5 Minuten zwischengespeichert. */
+  function settingsAllowed(hass, target) {
+    if (!hass?.user || !target) return Promise.resolve(false);
+    const key = `${hass.user.id}|${target}`;
+    const hit = _allowCache.get(key);
+    if (hit && Date.now() - hit.at < 300000) return hit.p;
+    const msg = { type: `${DOMAIN}/settings/get`, schema: false, ...(target === "hub" ? { hub: true } : { entity_id: target }) };
+    const p = hass.callWS(msg).then((r) => !!r?.allowed, () => false);
+    _allowCache.set(key, { at: Date.now(), p });
+    return p;
+  }
+
+  /** ha-form ist für Nicht-Admins nicht immer geladen; über einen Karten-Editor nachladen. */
+  async function ensureHaForm() {
+    if (customElements.get("ha-form")) return;
+    try {
+      const helpers = await window.loadCardHelpers?.();
+      const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+      await card?.constructor?.getConfigElement?.();
+    } catch (e) { /* weiter unten warten */ }
+    await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 6000))]);
+  }
+
+  /** Startwerte wie im Optionen-Dialog von Home Assistant (default, sonst suggested_value). */
+  function formData(schema) {
+    const data = {};
+    for (const f of schema || []) {
+      if (f.type === "expandable") data[f.name] = formData(f.schema);
+      else if (f.default !== undefined) data[f.name] = f.default;
+      else if (f.description?.suggested_value !== undefined) data[f.name] = f.description.suggested_value;
+    }
+    return data;
+  }
+
+  class CcsSettingsDialog extends HTMLElement {
+    open(hass, target, title) {
+      this._hass = hass;
+      this._target = target;
+      this._title = title;
+      this.attachShadow({ mode: "open" });
+      const t = txt(hass);
+      this.shadowRoot.innerHTML = `<style>
+        :host { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center;
+          padding: 16px; box-sizing: border-box; background: rgba(0, 0, 0, 0.55); }
+        .dlg { width: 100%; max-width: 620px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-sizing: border-box;
+          border-radius: 24px; overflow: hidden; color: var(--primary-text-color);
+          background: var(--ha-card-background, var(--card-background-color, #1c1c1e)); border: 1px solid var(--divider-color);
+          box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.7); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); }
+        .head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--divider-color); }
+        .head ha-icon { color: var(--primary-color); }
+        .head .tt { flex: 1; min-width: 0; }
+        .head .t1 { font-size: 1.15rem; font-weight: 600; }
+        .head .t2 { font-size: 0.85rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .x { cursor: pointer; padding: 6px; border-radius: 50%; display: flex; }
+        .x:hover { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+        .body { padding: 8px 18px 16px; overflow-y: auto; flex: 1; }
+        .desc { color: var(--secondary-text-color); font-size: 0.9rem; margin: 8px 0 12px; white-space: pre-line; }
+        .msg { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 0.92rem; white-space: pre-line; }
+        .msg.err { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent); }
+        .msg.ok { color: var(--success-color, #43a047); background: color-mix(in srgb, var(--success-color, #43a047) 12%, transparent); }
+        .msg.ask { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+        .foot { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--divider-color); }
+        button { font: inherit; font-weight: 500; cursor: pointer; border-radius: 12px; padding: 9px 16px; border: 1px solid var(--divider-color);
+          background: none; color: var(--primary-text-color); }
+        button.primary { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+        button:disabled { opacity: 0.5; cursor: default; }
+      </style>
+      <div class="dlg" role="dialog" aria-modal="true">
+        <div class="head"><ha-icon icon="mdi:cog"></ha-icon>
+          <div class="tt"><div class="t1">${esc(t.settings)}</div><div class="t2">${esc(title || "")}</div></div>
+          <div class="x" data-act="close" title="${esc(t.close)}"><ha-icon icon="mdi:close"></ha-icon></div></div>
+        <div class="body"><div class="desc">${esc(t.settings_loading)}</div></div>
+        <div class="foot"><button data-act="close">${esc(t.cancel)}</button><button class="primary" data-act="save" disabled>${esc(t.save)}</button></div>
+      </div>`;
+      this._body = this.shadowRoot.querySelector(".body");
+      this._save = this.shadowRoot.querySelector('[data-act="save"]');
+      this.shadowRoot.addEventListener("click", (e) => {
+        if (e.target === this) return;
+        const el = e.composedPath().find((n) => n.dataset?.act);
+        if (!el) return;
+        if (el.dataset.act === "close") this.close();
+        else if (el.dataset.act === "save") this._submit();
+        else if (el.dataset.act === "choice") this._submit(el.dataset.choice);
+      });
+      this.addEventListener("click", (e) => { if (e.composedPath()[0] === this) this.close(); });
+      this._onKey = (e) => { if (e.key === "Escape") this.close(); };
+      window.addEventListener("keydown", this._onKey);
+      // Innerhalb von <home-assistant> einhängen: neuere Eingabefelder holen Übersetzungen und
+      // Entitäten über den Kontext der App, den es außerhalb (document.body) nicht gibt.
+      (document.querySelector("home-assistant")?.shadowRoot || document.body).appendChild(this);
+      this._load();
+    }
+
+    close() {
+      window.removeEventListener("keydown", this._onKey);
+      this.remove();
+    }
+
+    _msg() { return { ...(this._target === "hub" ? { hub: true } : { entity_id: this._target }) }; }
+
+    _l(key, vars) {
+      const k = `component.${DOMAIN}.options.step.${this._step}.${key}`;
+      const s = (this._loc && this._loc(k, vars)) || this._hass.localize?.(k, vars) || "";
+      return s && s !== k ? s : "";
+    }
+
+    async _load() {
+      const t = txt(this._hass);
+      try {
+        await ensureHaForm();
+        let loc = null;
+        try {
+          loc = await this._hass.loadBackendTranslation?.("options", DOMAIN);
+          loc = (await this._hass.loadBackendTranslation?.("selector", DOMAIN)) || loc;
+        } catch (e) { /* ohne Übersetzung: Feldnamen */ }
+        this._loc = loc;
+        const res = await this._hass.callWS({ type: `${DOMAIN}/settings/get`, ...this._msg() });
+        if (!res.allowed) { this._body.innerHTML = `<div class="msg err">${esc(t.settings_denied)}</div>`; return; }
+        this._step = res.step_id;
+        this._schema = res.data_schema || [];
+        this._sectionOf = {};
+        for (const f of this._schema) if (f.type === "expandable") for (const g of f.schema || []) this._sectionOf[g.name] = f.name;
+        this._data = formData(this._schema);
+        const desc = this._l("description");
+        this._body.innerHTML = desc ? `<div class="desc"></div>` : "";
+        if (desc) this._body.querySelector(".desc").textContent = desc;
+        const form = document.createElement("ha-form");
+        form.hass = this._hass;
+        form.schema = this._schema;
+        form.data = this._data;
+        form.computeLabel = (s) => {
+          if (s.type === "expandable") return this._l(`sections.${s.name}.name`) || s.name;
+          const sec = this._sectionOf[s.name];
+          return (sec ? this._l(`sections.${sec}.data.${s.name}`) : this._l(`data.${s.name}`)) || s.name;
+        };
+        form.computeHelper = (s) => {
+          if (s.type === "expandable") return this._l(`sections.${s.name}.description`);
+          const sec = this._sectionOf[s.name];
+          return sec ? this._l(`sections.${sec}.data_description.${s.name}`) : this._l(`data_description.${s.name}`);
+        };
+        form.localizeValue = (key) => {
+          const k = `component.${DOMAIN}.selector.${key}`;
+          const s = (this._loc && this._loc(k)) || this._hass.localize?.(k) || "";
+          return s && s !== k ? s : "";
+        };
+        form.addEventListener("value-changed", (e) => { this._data = e.detail.value; form.data = this._data; });
+        this._form = form;
+        this._body.appendChild(form);
+        this._note = document.createElement("div");
+        this._body.appendChild(this._note);
+        this._save.disabled = false;
+      } catch (e) {
+        this._body.innerHTML = `<div class="msg err">${esc(t.settings_error)}: ${esc(e?.message || e)}</div>`;
+      }
+    }
+
+    _show(cls, html) { this._note.className = cls ? `msg ${cls}` : ""; this._note.innerHTML = html; }
+
+    async _submit(choice) {
+      const t = txt(this._hass);
+      this._save.disabled = true;
+      try {
+        const res = await this._hass.callWS({ type: `${DOMAIN}/settings/set`, ...this._msg(), data: this._data, ...(choice ? { choice } : {}) });
+        if (res.result === "saved") {
+          this._show("ok", esc(t.settings_saved));
+          setTimeout(() => this.close(), 900);
+          return;
+        }
+        if (res.result === "confirm") {
+          // Rückfrage des Optionen-Dialogs (z. B. Kalender-Regeln weichen von der Zentrale ab)
+          const step = this._step;
+          this._step = res.step_id;
+          const text = this._l("description", res.placeholders) || this._l("title") || t.settings_confirm;
+          const buttons = (res.menu_options || []).map((o) => `<button data-act="choice" data-choice="${esc(o)}">${esc(this._l(`menu_options.${o}`) || o)}</button>`).join(" ");
+          this._step = step;
+          this._show("ask", `<div style="margin-bottom:10px">${esc(text)}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${buttons}</div>`);
+          return;
+        }
+        if (res.result === "errors") {
+          const errs = Object.entries(res.errors || {}).map(([k, v]) => `${k}: ${v}`).join("\n");
+          this._show("err", esc(errs || t.settings_error));
+        }
+      } catch (e) {
+        this._show("err", `${esc(t.settings_error)}: ${esc(e?.message || e)}`);
+      } finally {
+        if (this.isConnected) this._save.disabled = false;
+      }
+    }
+  }
+  if (!customElements.get("ccs-settings-dialog")) customElements.define("ccs-settings-dialog", CcsSettingsDialog);
+  const openSettings = (hass, target, title) => document.createElement("ccs-settings-dialog").open(hass, target, title);
 
   // Grundlook wie die ezaiot-Karte (Glas-Look mit Neumorphismus):
   // erhabene Flächen (--pz-surface/--pz-raised), eingelassene Bereiche (--pz-inset),
@@ -691,11 +891,23 @@
       this._cover = cover;
       this._sched = sched;
       this._hubSt = hub;
+      this._checkGear();
       if (presetsChanged) this._rebuildChips();
       this._update(false);
     }
 
     getCardSize() { return this._config?.hide_slider ? 2 : 3; }
+
+    /** Zahnrad nur für Admins und Benutzer aus „Wer darf Einstellungen ändern“. */
+    _checkGear() {
+      if (!this._els) return;
+      const target = this._sched ? this._config.entity : null;
+      const key = `${this._hass?.user?.id}|${target}`;
+      if (key === this._gearKey) return;
+      this._gearKey = key;
+      this._els.gear.classList.add("hidden");
+      if (target) settingsAllowed(this._hass, target).then((ok) => { if (this._gearKey === key) this._els.gear.classList.toggle("hidden", !ok); });
+    }
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
     // ------------------------------------------------------------ Aufbau (einmal)
@@ -712,6 +924,7 @@
             </div>
             <div class="hdr-right">
               <div class="contact-ind"></div>
+              <div class="mini-btn gear hidden" data-act="settings"><ha-icon icon="mdi:cog"></ha-icon></div>
               <div class="mini-btn auto-badge hidden" data-act="panel"><ha-icon icon="mdi:calendar-clock"></ha-icon></div>
               <div class="mini-btn panel-toggle hidden" data-act="panel"><ha-icon icon="mdi:chevron-down"></ha-icon></div>
             </div>
@@ -734,7 +947,7 @@
         track: root.querySelector(".slider-track"), fill: root.querySelector(".slider-fill"),
         up: root.querySelector('[data-act="up"]'), down: root.querySelector('[data-act="down"]'),
         bar: root.querySelector(".bar"), chips: root.querySelector(".chip-row"), panel: root.querySelector(".panel"),
-        hubRow: root.querySelector(".hub-row"), hubLabel: root.querySelector(".hub-row .lbl"),
+        hubRow: root.querySelector(".hub-row"), hubLabel: root.querySelector(".hub-row .lbl"), gear: root.querySelector(".gear"),
       };
       root.addEventListener("click", (e) => this._onClick(e));
       root.addEventListener("change", (e) => this._onChange(e));
@@ -1115,6 +1328,7 @@
         case "more": this._moreInfo(); break;
         case "contact": this._moreInfo(el.dataset.entity); break;
         case "hub": this._openHub(); break;
+        case "settings": openSettings(this._hass, this._config.entity, this._els.title.textContent); break;
         // Befehle immer normal; „Öffnet/Schließt vertauscht“ ändert nur die Anzeige
         case "up": this._hass.callService("cover", "open_cover", { entity_id: this._config.entity }); break;
         case "down": this._hass.callService("cover", "close_cover", { entity_id: this._config.entity }); break;
@@ -1361,6 +1575,11 @@
 
     set hass(hass) {
       this._hass = hass;
+      // Zahnrad (Einstellungen der Zentrale) nur für Admins und berechtigte Benutzer
+      if (this._gearUser !== hass.user?.id) {
+        this._gearUser = hass.user?.id;
+        settingsAllowed(hass, "hub").then((ok) => { if (ok !== !!this._gearOk) { this._gearOk = ok; if (this._root) this._render(true); } });
+      }
       const scheds = this._schedules();
       const key = JSON.stringify(scheds.map((s) => [s.attributes, hass.states[s.attributes.cover_entity]?.attributes.current_position, hass.states[s.attributes.cover_entity]?.state]))
         + JSON.stringify(findHub(hass)?.attributes || {});
@@ -1443,7 +1662,7 @@
           <div class="icon-box ${scheds.some((s) => s.attributes.automation) ? "auto-on" : ""}" title="${scheds.some((s) => s.attributes.automation) ? t.auto_on : t.auto_off}"><ha-icon icon="mdi:window-shutter-cog"></ha-icon></div>
           <div class="info"><div class="title">${esc(title)}</div>
             <div class="subtitle">${fmt(t.selected, { n: sel.length, m: scheds.length })}</div></div>
-          <div class="hdr-right">${this._config.popup ? `<div class="mini-btn" data-act="close-popup" title="${t.close}"><ha-icon icon="mdi:close"></ha-icon></div>` : mayOpen ? `<div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div>` : ""}</div>
+          <div class="hdr-right">${this._gearOk ? `<div class="mini-btn" data-act="settings" title="${esc(t.settings)}"><ha-icon icon="mdi:cog"></ha-icon></div>` : ""}${this._config.popup ? `<div class="mini-btn" data-act="close-popup" title="${t.close}"><ha-icon icon="mdi:close"></ha-icon></div>` : mayOpen ? `<div class="mini-btn ${this._collapsed ? "" : "rot"}"><ha-icon icon="mdi:chevron-down"></ha-icon></div>` : ""}</div>
         </div>`;
       if (this._collapsed && !this._config.popup) { this._root.innerHTML = header; return; }
 
@@ -1641,6 +1860,7 @@
           if (!canSee(this._config, this._hass, "schedule", this.preview)) break;
           this._collapsed = !this._collapsed; this._render(true); break;
         case "close-popup": this.dispatchEvent(new CustomEvent("ccs-close-popup", { bubbles: true, composed: true })); break;
+        case "settings": openSettings(this._hass, "hub", this._config.title || t.hub_title); break;
         case "toggle-cover": {
           const c = el.dataset.cover;
           this._selected.has(c) ? this._selected.delete(c) : this._selected.add(c);

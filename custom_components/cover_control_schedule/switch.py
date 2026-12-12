@@ -16,7 +16,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         async_add_entities([HubAutomationSwitch(hass, entry, "automation_all")])
         return
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    entities: list[SwitchEntity] = [AutomationSwitch(coordinator, "automation")]
+    entities: list[SwitchEntity] = [AutomationSwitch(coordinator, "automation"), LockSwitch(coordinator, "lock")]
     if coordinator.contacts:
         entities.append(ContactLockSwitch(coordinator, "contact_lock"))
     async_add_entities(entities)
@@ -90,3 +90,23 @@ class HubAutomationSwitch(HubEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs) -> None:
         for c in self._coords():
             c.set_automation(False)
+
+
+class LockSwitch(CoverScheduleEntity, SwitchEntity):
+    """Sperre: Zeitplan und Beschattung fahren nicht; optional einmal auf „Position bei Sperre“."""
+
+    _attr_icon = "mdi:lock-outline"
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.locked
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"lock_position": self.coordinator.lock_position}
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self.coordinator.set_lock(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self.coordinator.set_lock(False)

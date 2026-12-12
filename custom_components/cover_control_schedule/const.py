@@ -13,6 +13,11 @@ CONF_NAME = "name"
 # Positions-Taster: Liste von {"name": str, "position": int, "icon": str}
 CONF_PRESETS = "presets"
 CONF_GROUPS = "groups"
+# Benutzer (ohne Admin), die die Einstellungen in der Karte ändern dürfen (Standard: nur Admins)
+CONF_SETTINGS_USERS = "settings_users"
+# Kontext des Optionen-Dialogs, wenn er aus der Karte kommt (nur Admins ändern settings_users)
+CTX_ADMIN = "ccs_admin"
+CTX_CARD = "ccs_card"
 CONF_OWN_PRESETS = "own_presets"
 DEFAULT_PRESETS = [
     {"name": "", "position": 25, "icon": ""},
@@ -93,3 +98,27 @@ README_URL = "https://github.com/davidniemanndn-lgtm/cover_control_schedule#outa
 HUB_PLATFORMS = ["switch", "sensor", "cover"]
 
 SIGNAL_HUB_UPDATE = f"{DOMAIN}_hub_update"
+
+# Beschattung tagsüber (je Jalousie, standardmäßig aus)
+CONF_SHADE = "shade"
+CONF_SHADE_AZIMUTH = "shade_azimuth"          # Fensterrichtung in Grad (Süden = 180)
+CONF_SHADE_RANGE_LEFT = "shade_range_left"    # Sonnenbereich links der Fensterrichtung (Grad)
+CONF_SHADE_RANGE_RIGHT = "shade_range_right"  # … rechts davon
+CONF_SHADE_ELEV_MIN = "shade_elevation_min"
+CONF_SHADE_ELEV_MAX = "shade_elevation_max"
+CONF_SHADE_LUX_SENSOR = "shade_lux_sensor"    # leer = Helligkeitssensor der Jalousie
+CONF_SHADE_LUX = "shade_lux"                  # Schwelle (im Winter, wenn eine Sommer-Schwelle gesetzt ist)
+CONF_SHADE_LUX_SUMMER = "shade_lux_summer"    # 0 = aus; sonst wandert die Schwelle übers Jahr
+CONF_SHADE_DELAY = "shade_delay"              # Sekunden über der Schwelle bis zum Beschatten
+CONF_SHADE_RETURN = "shade_return"            # Sekunden ohne Sonne bis zum Zurückfahren
+CONF_SHADE_POSITION = "shade_position"        # % offen
+DEFAULT_SHADE_AZIMUTH = 180
+DEFAULT_SHADE_RANGE = 90
+DEFAULT_SHADE_ELEV_MIN = 0
+DEFAULT_SHADE_ELEV_MAX = 90
+DEFAULT_SHADE_LUX = 30000
+DEFAULT_SHADE_DELAY = 120
+DEFAULT_SHADE_RETURN = 900
+DEFAULT_SHADE_POSITION = 25
+# Sperre: Automatik fährt nicht; optional einmal auf diese Position (leer = stehen bleiben)
+CONF_LOCK_POSITION = "lock_position"

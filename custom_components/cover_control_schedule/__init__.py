@@ -30,6 +30,7 @@ from .const import (
     TRIGGERS,
 )
 from .coordinator import CoverScheduleCoordinator
+from . import websocket as ccs_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -218,6 +219,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         add_extra_js_url(hass, f"{URL_BASE}/{JS_FILENAME}?v={version}")
 
     _register_services(hass)
+    ccs_websocket.async_setup(hass)
 
     if not any(e.data.get(CONF_KIND) == KIND_HUB for e in hass.config_entries.async_entries(DOMAIN)):
         hass.async_create_task(
