@@ -8,6 +8,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CALENDAR_MODE, CALENDAR_MODE_LABEL, DOMAIN
 from .entity import CoverScheduleEntity
+from .websocket import async_require_edit
 
 
 def calendar_label(hass: HomeAssistant) -> str:
@@ -41,4 +42,5 @@ class ProfileSelect(CoverScheduleEntity, SelectEntity):
         }
 
     async def async_select_option(self, option: str) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_base_profile(CALENDAR_MODE if option == calendar_label(self.hass) else option)

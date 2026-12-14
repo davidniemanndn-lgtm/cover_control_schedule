@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.22";
+  const VERSION = "2026.12.24";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -126,7 +126,7 @@
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const toMin = (hhmm) => { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 
-  /** Doppelte Gerätenamen wie "Jakob Jalousie Jakob Jalousie" kürzen. */
+  /** Doppelte Gerätenamen wie "Flur Jalousie Flur Jalousie" kürzen. */
   function cleanName(name) {
     const s = String(name || "").trim();
     const words = s.split(/\s+/);
@@ -1371,7 +1371,7 @@
       const o = toMin(d.open), c = toMin(d.close);
       const width = Math.max(0, pct(c - o));
       let inner = "";
-      const label = width > 30 ? `${d.open_sun ? "☀" : ""}${d.open}–${d.close_sun ? "☀" : ""}${d.close}` : width > 14 ? d.open : "";
+      const label = width > 30 ? `${d.open_sun ? "☀" : ""}${esc(d.open)}–${d.close_sun ? "☀" : ""}${esc(d.close)}` : width > 14 ? esc(d.open) : "";
       inner += `<div class="o" style="left:${pct(o)}%;width:${width}%">${label}</div>`;
       for (const k of ["open_window", "close_window"]) {
         if (d[k]) {
@@ -1661,7 +1661,7 @@
       const presets = this._config?.show_presets === false ? [] : this._presets();
       this._presetKey = JSON.stringify(this._presets());
       this._els.chips.innerHTML = presets.map((p, i) => `
-        <div class="chip preset" data-act="preset" data-i="${i}" data-pos="${p.position}">
+        <div class="chip preset" data-act="preset" data-i="${i}" data-pos="${Number(p.position) || 0}">
           ${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}
           <span>${esc(p.name || `${p.position} %`)}</span>
         </div>`).join("");
@@ -1834,7 +1834,7 @@
           extra += `<div class="row"><span class="lab">${t.earliest}</span><input type="time" data-key="${kind}_earliest" value="${esc(d[`${kind}_earliest`])}"></div>
             <div class="row"><span class="lab">${t.latest}</span><input type="time" data-key="${kind}_latest" value="${esc(d[`${kind}_latest`])}"></div>`;
         }
-        if (lux) extra += `<div class="muted">${fmt(t.lux_hint, { d: a.lux_delay ?? 5 })}</div>`;
+        if (lux) extra += `<div class="muted">${fmt(t.lux_hint, { d: Number(a.lux_delay ?? 5) || 0 })}</div>`;
         // erledigt oder vorbei: Zeit von morgen zeigen
         const evT = isOpen ? a.today.open : a.today.close;
         const endT = evT.window ? evT.window[1] : evT.at;
@@ -1869,7 +1869,7 @@
           : trig === "sun"
             ? `<div class="est">~${esc(plan.at)}</div>`
             : `<div class="est">${esc(plan.window.join("–"))}</div>`;
-        return `<div class="cell"><div class="trig ${trig}" data-act="cell-trig" data-g="${g}" data-which="${kind}" title="${t["trig_" + trig]}">
+        return `<div class="cell"><div class="trig ${esc(trig)}" data-act="cell-trig" data-g="${g}" data-which="${kind}" title="${t["trig_" + trig]}">
           <ha-icon icon="${trigIcon[trig]}"></ha-icon></div>${body}</div>`;
       };
       const openHead = t.col_open_time;
@@ -1883,7 +1883,7 @@
       if (a.contacts?.length) {
         const open = (a.contacts_open || []).map((c) => cleanName(this._hass.states[c]?.attributes.friendly_name || c));
         contactsLine = open.length
-          ? `<div class="muted warn">${fmt(t.contacts_open, { c: esc(open.join(", ")) })}${a.pending_close ? ` · ${t.close_waits}` : ""}${a.vent_position ? ` · ${fmt(t.vent, { p: a.vent_position })}` : ""}</div>`
+          ? `<div class="muted warn">${fmt(t.contacts_open, { c: esc(open.join(", ")) })}${a.pending_close ? ` · ${t.close_waits}` : ""}${a.vent_position ? ` · ${fmt(t.vent, { p: Number(a.vent_position) || 0 })}` : ""}</div>`
           : "";
       }
 
@@ -1930,7 +1930,7 @@
           ${a.calendar_mode ? this._specialHtml(a, t) : ""}
           <div class="lab-line">${t.edit_profile}</div>
           <div class="row">
-            <select data-act="profile">${names.map((n) => `<option value="${esc(n)}" ${n === this._draftName ? "selected" : ""}>${esc(n)}${a.profiles[n].period ? ` (${a.profiles[n].period.start.slice(8, 10)}.${a.profiles[n].period.start.slice(5, 7)}.–${a.profiles[n].period.end.slice(8, 10)}.${a.profiles[n].period.end.slice(5, 7)}.)` : ""}</option>`).join("")}</select>
+            <select data-act="profile">${names.map((n) => `<option value="${esc(n)}" ${n === this._draftName ? "selected" : ""}>${esc(n)}${a.profiles[n].period ? esc(` (${a.profiles[n].period.start.slice(8, 10)}.${a.profiles[n].period.start.slice(5, 7)}.–${a.profiles[n].period.end.slice(8, 10)}.${a.profiles[n].period.end.slice(5, 7)}.)`) : ""}</option>`).join("")}</select>
 
             ${isActive ? `<span class="pill">${t.applies_now}</span>` : ""}
           </div>
@@ -1966,7 +1966,7 @@
     _specialHtml(a, t) {
       const list = a.special_upcoming || [];
       if (!list.length) return "";
-      const d = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+      const d = (iso) => esc(`${iso.slice(8, 10)}.${iso.slice(5, 7)}.`);
       return `<div class="lab-line">${t.special_days}</div><div class="special">${list.map((s) => `
         <div class="it"><ha-icon icon="${esc(s.icon || "mdi:calendar-star")}"></ha-icon>
           <span class="dt">${s.start === s.end ? d(s.start) : `${d(s.start)}–${d(s.end)}`}</span><span>${esc(s.name)}</span>
@@ -2365,7 +2365,7 @@
               <div class="btn" data-act="cover" data-svc="stop_cover"><ha-icon icon="mdi:pause"></ha-icon></div>
               <div class="btn" data-act="cover" data-svc="close_cover"><ha-icon icon="mdi:arrow-down"></ha-icon></div></div>
             ${presets.length ? `<div class="chip-row" style="margin-top:10px">${presets.map((p) => `
-              <div class="chip" data-act="preset" data-pos="${p.position}">${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}<span>${esc(p.name || `${p.position} %`)}</span></div>`).join("")}</div>` : ""}
+              <div class="chip" data-act="preset" data-pos="${Number(p.position) || 0}">${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}<span>${esc(p.name || `${p.position} %`)}</span></div>`).join("")}</div>` : ""}
             </div>`;
         }
 
@@ -2379,7 +2379,7 @@
             const cls = activeIn === sel.length ? "all" : activeIn ? "some" : "";
             let row = `<div class="chip prof ${cls}" data-prof="${esc(n)}" data-act="prof">
               <span><ha-icon icon="${per ? "mdi:calendar-range" : "mdi:calendar-star"}" style="--mdc-icon-size:16px;vertical-align:-3px"></ha-icon>
-              ${esc(n)}${per ? ` <span class="muted">${per.start.slice(8, 10)}.${per.start.slice(5, 7)}. – ${per.end.slice(8, 10)}.${per.end.slice(5, 7)}.</span>` : ""}</span>
+              ${esc(n)}${per ? ` <span class="muted">${esc(`${per.start.slice(8, 10)}.${per.start.slice(5, 7)}. – ${per.end.slice(8, 10)}.${per.end.slice(5, 7)}.`)}</span>` : ""}</span>
               <span class="c">${cnt}/${sel.length}</span></div>`;
             if (this._menu === n) {
               if (this._menuForm === "period") {
@@ -2462,7 +2462,7 @@
                 ? `<input type="time" data-ctl="t-${k}" value="${esc(src[k])}" style="flex:1">`
                 : trig === "sun"
                   ? `<div class="stepper" data-hubstep="${k}"><div class="s" data-act="hub-off" data-k="${k}" data-dir="-1"><ha-icon icon="mdi:minus"></ha-icon></div>
-                      <div class="v">${fmtOff(off)}</div>
+                      <div class="v">${fmtOff(Number(off) || 0)}</div>
                       <div class="s" data-act="hub-off" data-k="${k}" data-dir="1"><ha-icon icon="mdi:plus"></ha-icon></div></div>
                      <span class="muted">${k === "open" ? t.trig_open_sun : t.trig_close_sun}</span>`
                   : `<span class="muted">${t.lux_hub_hint}</span>`;
@@ -2869,7 +2869,7 @@
       if (!this._els) return;
       const presets = this._config.show_presets === false ? [] : this._hubSt?.attributes.presets || [];
       this._els.chips.innerHTML = presets.map((p) => `
-        <div class="chip preset" data-act="preset" data-pos="${p.position}">
+        <div class="chip preset" data-act="preset" data-pos="${Number(p.position) || 0}">
           ${p.icon ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : ""}<span>${esc(p.name || `${p.position} %`)}</span></div>`).join("");
       this._chipEls = [...this._els.chips.querySelectorAll(".chip")];
     }
@@ -2933,8 +2933,6 @@
   // ------------------------------------------------------------ Karten-Editor (alle Karten)
   // Zeigt die Standardfarben im Farbwähler und – bei der Jalousie-Karte – die Benutzerrechte
   // „Zeitplan – Wer sieht es“ nach dem gemeinsamen Standard (schedule_visible_users / _mode).
-  // Dienst-Konten (wie in den Glass Cards) gehören nicht in die Benutzerliste
-  const SERVICE_NAMES = /^(claude|mqtt|mqtt[-_ ]?user|node[-_ ]?red|esphome|zigbee2mqtt|music assistant|home assistant.*)$/i;
   const DEFAULT_ICON_RGB = [56, 189, 248];
   const DEFAULT_TEXT_RGB = [255, 255, 255];
   class CcsCardEditor extends HTMLElement {
@@ -2944,7 +2942,7 @@
       if (!this._users && hass?.user?.is_admin && this._card?.PERMS) {
         this._users = [];
         hass.callWS({ type: "config/auth/list" }).then((list) => {
-          this._users = list.filter((u) => !u.system_generated && u.is_active !== false && !SERVICE_NAMES.test(u.name || ""))
+          this._users = list.filter((u) => !u.system_generated && u.is_active !== false)
             .map((u) => ({ value: u.id, label: u.name })).sort((a, b) => a.label.localeCompare(b.label));
           this._render();
         }).catch(() => {});

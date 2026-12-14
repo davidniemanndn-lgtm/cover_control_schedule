@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 import logging
 import math
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Coroutine
 
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -383,6 +383,9 @@ class CoverScheduleCoordinator:
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
         self._contact_timer: Callable[[], None] | None = None
+        # Fahr-Aufgaben, die noch laufen (z. B. auf eine fehlende Jalousie warten)
+        self._tasks: set[asyncio.Task] = set()
+        self._active = True
         self._lux_ok_since: dict[str, datetime | None] = {"open": None, "close": None}
         self._week_cache: tuple[date, dict] | None = None
         self.last_action: dict | None = None
@@ -448,12 +451,27 @@ class CoverScheduleCoordinator:
 
     @callback
     def async_stop(self) -> None:
+        # nach dem Entladen oder Neuladen darf nichts Wartendes mehr fahren
+        self._active = False
+        for task in list(self._tasks):
+            task.cancel()
+        self._tasks.clear()
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         if self._contact_timer:
             self._contact_timer()
             self._contact_timer = None
+
+    @callback
+    def _start_task(self, coro: Coroutine[Any, Any, Any]) -> None:
+        """Fahr-Aufgabe als Hintergrund-Task des Eintrags starten."""
+        if not self._active:
+            coro.close()
+            return
+        task = self.entry.async_create_background_task(self.hass, coro, f"{DOMAIN}_{self.entry.entry_id}_move")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     # ---------------------------------------------------------- Kalender
     @staticmethod
@@ -874,7 +892,7 @@ class CoverScheduleCoordinator:
                     self.data["shade_active"] = None
                 # Sperre: Termin gilt als erledigt, gefahren wird nicht
                 if self.automation and not self.locked:
-                    self.hass.async_create_task(self._async_run(kind, ev["position"]))
+                    self._start_task(self._async_run(kind, ev["position"]))
         if changed:
             self.changed()
         self._shade_evaluate(now)
@@ -899,6 +917,9 @@ class CoverScheduleCoordinator:
         self._record("close" if ok else "skipped", position)
 
     def _record(self, action: str, position: int | None) -> None:
+        if not self._active:
+            # der Nachfolger führt Speicher und Meldungen
+            return
         # geplante Fahrt nicht ausgeführt (Jalousie fehlte) → Problem, bis eine Fahrt wieder klappt
         if action == "skipped":
             self.failed_move = {"time": dt_util.now().isoformat(timespec="seconds"), "position": position}
@@ -971,6 +992,8 @@ class CoverScheduleCoordinator:
     async def async_set_position(self, position: int) -> bool:
         """Fährt die Jalousie. Ist sie (z. B. kurz nach einem Neustart) noch nicht erreichbar,
         wird bis zu 5 Minuten gewartet. Gibt zurück, ob der Befehl geschickt wurde."""
+        if not self._active:
+            return False
         state = self.hass.states.get(self.cover_entity)
         for _ in range(30):
             if state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -979,6 +1002,8 @@ class CoverScheduleCoordinator:
             state = self.hass.states.get(self.cover_entity)
         else:
             _LOGGER.warning("%s: %s nicht erreichbar, Fahrt ausgelassen", self.name, self.cover_entity)
+            return False
+        if not self._active:
             return False
         features = int(state.attributes.get("supported_features") or 0)
         # „Öffnet/Schließt vertauscht“ betrifft nur die Anzeige in den Karten
@@ -1014,7 +1039,7 @@ class CoverScheduleCoordinator:
         self.data["pending_close"] = False
         if self.automation and not self.locked:
             pos = self.active_profile["close_position"]
-            self.hass.async_create_task(self.async_set_position(pos))
+            self._start_task(self.async_set_position(pos))
             self._record("close", pos)
         else:
             self.changed()
@@ -1043,7 +1068,7 @@ class CoverScheduleCoordinator:
             self._shade_since = None
         self.changed()
         if on and self.lock_position is not None:
-            self.hass.async_create_task(self._async_move(self.lock_position, "lock"))
+            self._start_task(self._async_move(self.lock_position, "lock"))
 
     async def _async_move(self, position: int, action: str) -> None:
         ok = await self.async_set_position(position)
@@ -1207,7 +1232,7 @@ class CoverScheduleCoordinator:
                 self.data["shade_active"] = {"prev": None, "set": None, "since": now.isoformat()}
             else:
                 self.data["shade_active"] = {"prev": cur, "set": self.shade_position, "since": now.isoformat()}
-                self.hass.async_create_task(self._async_move(self.shade_position, "shade"))
+                self._start_task(self._async_move(self.shade_position, "shade"))
             self._save()
             self._shade_notify("shaded", force=True)
             return
@@ -1233,7 +1258,7 @@ class CoverScheduleCoordinator:
             and abs(cur - int(active["set"])) <= 3
             and not moving
         ):
-            self.hass.async_create_task(self._async_move(int(active["prev"]), "shade_end"))
+            self._start_task(self._async_move(int(active["prev"]), "shade_end"))
         self._shade_notify("ready", force=True)
 
     @callback

@@ -83,8 +83,8 @@ The cards are part of the integration and load automatically. No Lovelace resour
 
 ### Public and school holidays
 
-- Public holidays: add the core **Holiday** integration (country *Germany*, optionally a state). It provides a calendar such as `calendar.deutschland_ni`.
-- School holidays: add the core **Remote calendar** integration with an ICS feed, e.g. `https://www.feiertage-deutschland.de/kalender-download/ics/schulferien-niedersachsen.ics` (one file per state: `schulferien-bayern.ics`, `schulferien-nordrhein-westfalen.ics`, …).
+- Public holidays: add the core **Holiday** integration (country *Germany*, optionally a state). It provides a calendar such as `calendar.deutschland_<bundesland>`.
+- School holidays: add the core **Remote calendar** integration with an ICS feed, e.g. `https://www.feiertage-deutschland.de/kalender-download/ics/schulferien-<bundesland>.ics` (one file per state: `schulferien-bayern.ics`, `schulferien-nordrhein-westfalen.ics`, …).
 - Then add them as calendar rules in the hub (*Cover Control & Schedule – Hub → Configure → Calendar rules*). A local calendar (core *Local calendar* integration) works well for vacations.
 
 ### How the times work
@@ -165,7 +165,7 @@ The slider shows the average position; dragging it moves all covers. Up/stop/dow
 
 ## User permissions
 
-Cover card and hub card can limit who may **expand the schedule / the hub** (card editor → *Who can see it*). Users without permission still see and move the covers, but the chevron is hidden. Only real users are listed (no system or service accounts). Admins always see everything in the editor preview.
+Cover card and hub card can limit who may **expand the schedule / the hub** (card editor → *Who can see it*). Users without permission still see and move the covers, but the chevron is hidden. All active user accounts are listed (no system-generated ones). Admins always see everything in the editor preview.
 
 | Area | Option | Key |
 |---|---|---|
@@ -192,6 +192,10 @@ The gear at the top right of the cover card and the hub card opens the settings 
 | | Additional users | `settings_users: [<user_id>, ...]` in the options of *Cover Control & Schedule – Hub* |
 
 Only administrators can change this list (hub → *Configure* → *Who can change settings*). Home Assistant checks the permission on every save (WebSocket `cover_control_schedule/settings/get` and `/set`); the card only hides the gear.
+
+### Actions (services)
+
+The actions of this integration (`cover_control_schedule.set_times`, `set_profile`, `set_automation`, `run_event`, …) and its entities (automation and lock switches, profile select, brightness thresholds) change schedules or move covers. When a user triggers them – also through the card, a script or a scene – that user must be an administrator or listed under *Who can change settings*. Automations and other calls without a user work as before. Operating the covers themselves (up, stop, down, position) is not affected.
 
 ## Shading and lock
 

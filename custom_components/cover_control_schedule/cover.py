@@ -46,6 +46,67 @@ def _remove_old_groups(hass: HomeAssistant, entry: ConfigEntry, keep: set[str]) 
             dev_reg.async_remove_device(dev.id)
 
 
+def _own_members(hass: HomeAssistant, unique_id: str) -> list[str]:
+    """Eingestellte Mitglieder einer selbst angelegten Jalousie (Gruppe oder „Alle Jalousien“)."""
+    from . import coordinators  # noqa: PLC0415
+
+    if unique_id == f"{HUB_UNIQUE_ID}_all_covers":
+        return [c.cover_entity for c in coordinators(hass)]
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.data.get(CONF_KIND) == KIND_HUB:
+            for group in normalize_groups(entry.options.get(CONF_GROUPS)):
+                if unique_id == f"{HUB_UNIQUE_ID}_group_{group['key']}":
+                    return group["covers"]
+    return []
+
+
+def real_members(hass: HomeAssistant, ids: list[str], self_id: str | None) -> list[str]:
+    """Mitglieder ohne die eigenen Jalousien dieser Integration.
+
+    Eine Gruppe, die sich selbst ansteuert (direkt oder über weitere Gruppen), läuft endlos.
+    Eigene Jalousien werden deshalb nie angesprochen, sondern durch die echten Jalousien darin
+    ersetzt; so bleiben verschachtelte Gruppen erhalten. Dasselbe gilt für fremde
+    Cover-Gruppen, die zu dieser Jalousie zurückführen.
+    """
+    registry = er.async_get(hass)
+
+    def children(eid: str) -> tuple[bool, list[str]]:
+        entry = registry.async_get(eid)
+        if entry and entry.platform == DOMAIN:
+            return True, _own_members(hass, entry.unique_id)
+        state = hass.states.get(eid)
+        sub_ids = state.attributes.get("entity_id") if state else None
+        if not isinstance(sub_ids, (list, tuple)):
+            return False, []
+        return False, [e for e in sub_ids if str(e).startswith("cover.")]
+
+    def leads_back(eid: str, seen: set[str]) -> bool:
+        if eid == self_id:
+            return True
+        if eid in seen:
+            return False
+        seen.add(eid)
+        return any(leads_back(e, seen) for e in children(eid)[1])
+
+    result: list[str] = []
+    visited: set[str] = set()
+
+    def walk(eid: str) -> None:
+        if eid in visited:
+            return
+        visited.add(eid)
+        own, sub_ids = children(eid)
+        if own or (sub_ids and leads_back(eid, set())):
+            for e in sub_ids:
+                walk(e)
+        elif eid != self_id:
+            result.append(eid)
+
+    for eid in ids:
+        walk(eid)
+    return result
+
+
 class AllCoversEntity(HubEntity, CoverEntity):
     """Alle Jalousien mit Zeitplan: auf, zu, stopp und Position; meldet den Durchschnitt."""
 
@@ -73,7 +134,7 @@ class AllCoversEntity(HubEntity, CoverEntity):
     def _members(self) -> list[str]:
         from . import coordinators  # noqa: PLC0415
 
-        return [c.cover_entity for c in coordinators(self.hass)]
+        return real_members(self.hass, [c.cover_entity for c in coordinators(self.hass)], self.entity_id)
 
     def _states(self):
         return [s for e in self._members() if (s := self.hass.states.get(e)) and s.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)]
@@ -171,4 +232,4 @@ class GroupCoverEntity(AllCoversEntity):
         )
 
     def _members(self) -> list[str]:
-        return [e for e in self._group_covers if e != self.entity_id]
+        return real_members(self.hass, self._group_covers, self.entity_id)

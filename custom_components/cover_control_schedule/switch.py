@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_KIND, DOMAIN, KIND_HUB
 from .entity import CoverScheduleEntity, HubEntity
+from .websocket import async_require_edit
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -34,9 +35,11 @@ class AutomationSwitch(CoverScheduleEntity, SwitchEntity):
         return {"cover_entity": self.coordinator.cover_entity}
 
     async def async_turn_on(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_automation(True)
 
     async def async_turn_off(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_automation(False)
 
 
@@ -57,9 +60,11 @@ class ContactLockSwitch(CoverScheduleEntity, SwitchEntity):
         }
 
     async def async_turn_on(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_contact_lock(True)
 
     async def async_turn_off(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_contact_lock(False)
 
 
@@ -84,10 +89,12 @@ class HubAutomationSwitch(HubEntity, SwitchEntity):
         return {"on": sum(c.automation for c in coords), "total": len(coords)}
 
     async def async_turn_on(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         for c in self._coords():
             c.set_automation(True)
 
     async def async_turn_off(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         for c in self._coords():
             c.set_automation(False)
 
@@ -106,7 +113,9 @@ class LockSwitch(CoverScheduleEntity, SwitchEntity):
         return {"lock_position": self.coordinator.lock_position}
 
     async def async_turn_on(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_lock(True)
 
     async def async_turn_off(self, **kwargs) -> None:
+        await async_require_edit(self.hass, self._context)
         self.coordinator.set_lock(False)

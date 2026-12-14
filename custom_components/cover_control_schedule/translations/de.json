@@ -74,7 +74,7 @@
               "profile_calendar": "Profil per Terminname (optional)"
             },
             "data_description": {
-              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Schulferien Niedersachsen → Profil: Ferien“. Fehlende Profile werden beim Speichern angelegt. Treffen mehrere Regeln zu, gilt die obere.",
+              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Schulferien → Profil: Ferien“. Fehlende Profile werden beim Speichern angelegt. Treffen mehrere Regeln zu, gilt die obere.",
               "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen (z. B. „Urlaub“)."
             }
           },
@@ -178,7 +178,7 @@
               "profile_calendar": "Profil per Terminname (optional)"
             },
             "data_description": {
-              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Urlaub → Profil: Urlaub“, „Schulferien Niedersachsen → Profil: Ferien“, „Deutschland, NI → Profil: Feiertag“. Fehlende Profile werden bei allen Jalousien als Kopie des Grundprofils angelegt; ihre Zeiten stellst du in der Karte ein. Treffen mehrere Regeln zu, gilt die obere.",
+              "calendar_rules": "Pro Regel: Kalender und was dann gilt, z. B. „Urlaub → Profil: Urlaub“, „Schulferien → Profil: Ferien“, „Deutschland, NI → Profil: Feiertag“. Fehlende Profile werden bei allen Jalousien als Kopie des Grundprofils angelegt; ihre Zeiten stellst du in der Karte ein. Treffen mehrere Regeln zu, gilt die obere.",
               "profile_calendar": "Für einen Kalender mit Terminen, die genau wie ein Profil heißen. Meist reichen die Regeln oben."
             }
           },

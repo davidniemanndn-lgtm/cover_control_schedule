@@ -49,6 +49,18 @@ def may_edit(hass: HomeAssistant, user) -> bool:
     return bool(hub and user.id in (hub.options.get(CONF_SETTINGS_USERS) or []))
 
 
+async def async_require_edit(hass: HomeAssistant, context) -> None:
+    """Ändernde Aufrufe mit Benutzer nur für Admins und „Wer darf Einstellungen ändern“.
+    Ohne Benutzer (Automationen, Zeitauslöser) wie bisher erlaubt."""
+    if context is None or not context.user_id:
+        return
+    if not may_edit(hass, await hass.auth.async_get_user(context.user_id)):
+        raise ServiceValidationError(
+            "Keine Berechtigung: Zeitpläne ändern dürfen nur Administratoren und die in der "
+            "Zentrale unter „Wer darf Einstellungen ändern“ gewählten Benutzer."
+        )
+
+
 def _target(hass: HomeAssistant, msg: dict) -> ConfigEntry | None:
     if msg.get("hub"):
         return hub_entry(hass)

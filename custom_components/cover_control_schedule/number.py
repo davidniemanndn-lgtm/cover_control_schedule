@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .entity import CoverScheduleEntity
+from .websocket import async_require_edit
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -35,5 +36,6 @@ class LuxNumber(CoverScheduleEntity, NumberEntity):
         return self.coordinator.active_profile[self._key]
 
     async def async_set_native_value(self, value: float) -> None:
+        await async_require_edit(self.hass, self._context)
         name = self.coordinator.active_profile_name()
         self.coordinator.save_profile(name, {self._key: int(value)})

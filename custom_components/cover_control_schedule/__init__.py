@@ -62,6 +62,16 @@ def _resolve(hass: HomeAssistant, entity_ids: list[str]) -> list[CoverScheduleCo
     return found
 
 
+def _guarded(hass: HomeAssistant, func):
+    """Alle Dienste ändern etwas: vor jedem die Berechtigung prüfen."""
+
+    async def handle(call: ServiceCall):
+        await ccs_websocket.async_require_edit(hass, call.context)
+        return await func(call)
+
+    return handle
+
+
 def _register_services(hass: HomeAssistant) -> None:
     def _each(call: ServiceCall) -> list[CoverScheduleCoordinator]:
         return _resolve(hass, call.data["entity_id"])
@@ -200,7 +210,7 @@ def _register_services(hass: HomeAssistant) -> None:
         hass.services.async_register(
             DOMAIN,
             name,
-            func,
+            _guarded(hass, func),
             schema=vol.Schema(schema),
             supports_response=SupportsResponse.OPTIONAL if response else SupportsResponse.NONE,
         )

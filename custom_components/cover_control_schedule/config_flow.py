@@ -1,14 +1,13 @@
 """Einrichtung: Zentrale (automatisch) und je Jalousie ein Eintrag."""
 from __future__ import annotations
 
-import re
 
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
-from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er, selector
 
 from .const import (
     CONF_CONTACT_CLOSE_DELAY,
@@ -86,17 +85,38 @@ PRESET_SELECTOR = selector.ObjectSelector(
 )
 
 
-GROUP_SELECTOR = selector.ObjectSelector(
-    selector.ObjectSelectorConfig(
-        multiple=True,
-        label_field="name",
-        translation_key="groups",
-        fields={
-            "name": {"required": True, "selector": {"text": {}}},
-            "covers": {"required": True, "selector": {"entity": {"domain": "cover", "multiple": True}}},
-        },
+def _own_covers(hass) -> set[str]:
+    """Jalousien, die diese Integration selbst anlegt (Gruppen, „Alle Jalousien“)."""
+    return {
+        e.entity_id
+        for e in er.async_get(hass).entities.values()
+        if e.platform == DOMAIN and e.domain == "cover"
+    }
+
+
+def _group_selector(hass, groups: list[dict]) -> selector.ObjectSelector:
+    """Gruppen ohne eigene Jalousien zur Auswahl; bereits verschachtelte bleiben speicherbar."""
+    used = {c for g in groups for c in g["covers"]}
+    return selector.ObjectSelector(
+        selector.ObjectSelectorConfig(
+            multiple=True,
+            label_field="name",
+            translation_key="groups",
+            fields={
+                "name": {"required": True, "selector": {"text": {}}},
+                "covers": {
+                    "required": True,
+                    "selector": {
+                        "entity": {
+                            "domain": "cover",
+                            "multiple": True,
+                            "exclude_entities": sorted(_own_covers(hass) - used),
+                        }
+                    },
+                },
+            },
+        )
     )
-)
 
 
 def _german(hass) -> bool:
@@ -155,7 +175,10 @@ class CoverScheduleConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_COVER_ENTITY): selector.EntitySelector(
-                        selector.EntitySelectorConfig(domain="cover", exclude_entities=sorted(t for t in taken if t))
+                        selector.EntitySelectorConfig(
+                            domain="cover",
+                            exclude_entities=sorted({t for t in taken if t} | _own_covers(self.hass)),
+                        )
                     ),
                     vol.Optional(CONF_NAME): selector.TextSelector(),
                 }
@@ -247,7 +270,7 @@ def _rules_key(rules: list[dict]) -> list[tuple[str, str]]:
 
 
 def _rules_text(hass, rules: list[dict]) -> str:
-    """Regeln lesbar für Rückfragen, z. B. „Schulferien Niedersachsen → Ferien“."""
+    """Regeln lesbar für Rückfragen, z. B. „Schulferien → Ferien“."""
     if not rules:
         return "–"
     lines = []
@@ -454,10 +477,6 @@ HUB_SECTIONS = {
     "hub_access_section": (CONF_SETTINGS_USERS,),
 }
 
-# Dienst-Konten, die in der Benutzerliste nichts zu suchen haben (wie in der Karte)
-_SERVICE_NAMES = re.compile(r"^(claude|mqtt|mqtt[-_ ]?user|node[-_ ]?red|esphome|zigbee2mqtt|music assistant|home assistant.*)$", re.I)
-
-
 async def _user_options(hass) -> list[dict]:
     """Benutzer ohne Admin-Rechte (Admins dürfen ohnehin alles)."""
     users = await hass.auth.async_get_users()
@@ -465,7 +484,7 @@ async def _user_options(hass) -> list[dict]:
         (
             {"value": u.id, "label": u.name or u.id}
             for u in users
-            if not u.system_generated and u.is_active and not u.is_admin and not _SERVICE_NAMES.match(u.name or "")
+            if not u.system_generated and u.is_active and not u.is_admin
         ),
         key=lambda o: o["label"].lower(),
     )
@@ -555,7 +574,9 @@ class HubOptionsFlow(config_entries.OptionsFlow):
             ),
         }
         groups = {
-            vol.Optional(CONF_GROUPS, **_suggested(opts, CONF_GROUPS)): GROUP_SELECTOR,
+            vol.Optional(CONF_GROUPS, **_suggested(opts, CONF_GROUPS)): _group_selector(
+                self.hass, normalize_groups(opts.get(CONF_GROUPS))
+            ),
         }
         colors = {
             vol.Optional("icon_color", **_suggested(opts, "icon_color")): selector.ColorRGBSelector(),
