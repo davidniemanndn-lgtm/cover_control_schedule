@@ -17,7 +17,7 @@
     "step": {
       "user": {
         "title": "Jalousie hinzufügen",
-        "description": "Wähle die Jalousie bzw. den Rollladen, der einen Zeitplan bekommen soll. Gruppen wie „alle Jalousien“ gehen auch, besser ist aber ein Zeitplan pro Jalousie.",
+        "description": "Wähle die Jalousie bzw. den Rollladen, der einen Zeitplan bekommen soll. Die eigenen Gruppen der Zentrale („Alle Jalousien“) stehen hier nicht zur Wahl. Am besten bekommt jede Jalousie ihren eigenen Zeitplan.",
         "data": {
           "cover_entity": "Jalousie / Rollladen",
           "name": "Name (optional)"
