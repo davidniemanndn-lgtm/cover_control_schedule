@@ -210,6 +210,15 @@ Cover → *Configure* → **Shading** (off by default):
 
 Shading only runs with automation on, without lock, between today's opening and closing, and not while a window or door contact is open. It only moves down, and moves back only if the cover is still at the shading position.
 
+### Shading assistant
+
+Gear in the cover card → **Shading assistant**. It never moves a cover; it suggests values you can edit and then apply. Choose one of two ways:
+
+- **Tap the sun**: on a few days, tap *Sun is shining in now* and *Sun is gone now* when it happens. The sun position from Home Assistant is stored. From this the assistant suggests the sun range (left via "in", right via "gone") and the highest sun elevation (e.g. roof overhang: "gone" and "in" again on the same day). No phone sensors needed.
+- **Photo with compass**: hold the phone out of the window and take a photo. The picture shows the sun paths for today, 21 June and 21 December. Tap the sun to correct the compass, then tap along the edge of the sky (roofs, trees) – this becomes a **horizon line**: below it the sun counts as hidden. More photos turned left or right extend the line. The window direction comes from the first photo. Needs an HTTPS address (browsers only allow camera and compass there) and a phone with a compass.
+
+The horizon line is an extra, optional setting: without it nothing changes. The assistant can remove it again.
+
 Cover → *Configure* → **Lock**: *Position when locked* (empty = stay). The switch **Lock** stops schedule and shading for this cover; buttons and the card still work. Nothing is caught up when unlocking.
 
 ## Outage notice
@@ -236,7 +245,7 @@ For automations every cover has two diagnostic binary sensors: **Connection** (`
 | `binary_sensor.*_problem` | Outage or missed scheduled move (diagnostic) |
 | `switch.*_lock` | Lock: schedule and shading do not move the cover |
 | `sensor.*_target_position` | Position the automation wants right now (% open); attribute `reason`: `schedule`, `shade`, `lock`, `vent`, `automation_off` |
-| `binary_sensor.*_sun_on_window` | Only with shading: sun within the window's direction and elevation range; attributes with sun position, illuminance, threshold and shading state |
+| `binary_sensor.*_sun_on_window` | Only with shading: sun within the window's direction and elevation range; attributes with sun position, horizon height in the sun's direction (if a horizon line is set), illuminance, threshold and shading state |
 
 The hub has `switch.*_automation_all`, a sensor with the number of schedules, and the cover **All covers** (own device) that controls every scheduled cover at once.
 

@@ -81,6 +81,9 @@ class SunOnWindowSensor(CoverScheduleEntity, BinarySensorEntity):
             "azimuth_to": (c.shade_azimuth + c.shade_right) % 360,
             "elevation_min": c.shade_elev_min,
             "elevation_max": c.shade_elev_max,
+            "horizon": (
+                None if not sun or (h := c.horizon_at(sun[0])) is None else round(h, 1)
+            ),
             "brightness": round(lux) if lux is not None else None,
             "threshold": c.shade_threshold(),
             "shading": c.shade_phase,

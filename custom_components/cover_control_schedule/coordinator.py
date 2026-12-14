@@ -59,6 +59,7 @@ from .const import (
     CONF_SHADE_LUX,
     CONF_SHADE_LUX_SENSOR,
     CONF_SHADE_LUX_SUMMER,
+    CONF_SHADE_HORIZON,
     CONF_SHADE_POSITION,
     CONF_SHADE_RANGE_LEFT,
     CONF_SHADE_RANGE_RIGHT,
@@ -69,6 +70,7 @@ from .const import (
     DEFAULT_SHADE_ELEV_MIN,
     DEFAULT_SHADE_LUX,
     DEFAULT_SHADE_POSITION,
+    SHADE_TEACH_MAX,
     DEFAULT_SHADE_RANGE,
     DEFAULT_SHADE_RETURN,
     CONF_PROFILE_CALENDAR,
@@ -267,6 +269,19 @@ def rule_icon(calendar: str, icon: str = "") -> str:
     return "mdi:calendar-star"
 
 
+def normalize_horizon(items: Any) -> list[list[float]]:
+    """Horizontlinie prüfen: höchstens 120 Punkte [Richtung 0–360, Höhe 0–90]."""
+    out: list[list[float]] = []
+    for item in items or []:
+        try:
+            az, el = float(item[0]), float(item[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if math.isfinite(az) and math.isfinite(el):
+            out.append([round(az % 360, 1), round(min(90.0, max(0.0, el)), 1)])
+    return out[:120]
+
+
 def normalize_rules(items: Any) -> list[dict]:
     """Kalender-Regeln prüfen: {"calendar": "calendar.x", "target": "profile:Name" | "weekday:0..6", "icon": ""}."""
     out: list[dict] = []
@@ -349,6 +364,7 @@ class CoverScheduleCoordinator:
         self.shade_delay = _clamp_int(opts.get(CONF_SHADE_DELAY), 0, 7200, DEFAULT_SHADE_DELAY)
         self.shade_return = _clamp_int(opts.get(CONF_SHADE_RETURN), 0, 14400, DEFAULT_SHADE_RETURN)
         self.shade_position = _clamp_int(opts.get(CONF_SHADE_POSITION), 0, 100, DEFAULT_SHADE_POSITION)
+        self.shade_horizon: list[list[float]] = normalize_horizon(opts.get(CONF_SHADE_HORIZON))
         lock_pos = opts.get(CONF_LOCK_POSITION)
         self.lock_position: int | None = (
             None if lock_pos in (None, "") else _clamp_int(lock_pos, 0, 100, 0)
@@ -395,6 +411,8 @@ class CoverScheduleCoordinator:
             "lock": bool(stored.get("lock", False)),
             # laufende Beschattung: {"prev": Position davor, "set": Beschattungsposition, "since": …}
             "shade_active": stored.get("shade_active") if self.shade else None,
+            # Messpunkte des Assistenten „Sonne scheint herein / ist weg“ (fährt nichts)
+            "shade_teach": [p for p in (stored.get("shade_teach") or []) if isinstance(p, dict)][-SHADE_TEACH_MAX:],
         }
         self.last_action = stored.get("last_action")
         if (self.last_action or {}).get("action") == "skipped":
@@ -1059,11 +1077,52 @@ class CoverScheduleCoordinator:
             return False
         azimuth, elevation = sun
         diff = ((azimuth - self.shade_azimuth + 540) % 360) - 180  # links negativ, rechts positiv
+        horizon = self.horizon_at(azimuth)
         return (
             -self.shade_left <= diff <= self.shade_right
             and elevation > 0
             and self.shade_elev_min <= elevation <= self.shade_elev_max
+            and (horizon is None or elevation >= horizon)
         )
+
+    def horizon_at(self, azimuth: float) -> float | None:
+        """Höhe der Horizontlinie (Gebäude, Bäume) in dieser Richtung; None = keine Angabe."""
+        pts = sorted(
+            ((((az - self.shade_azimuth + 540) % 360) - 180, el) for az, el in self.shade_horizon),
+            key=lambda p: p[0],
+        )
+        if not pts:
+            return None
+        d = ((azimuth - self.shade_azimuth + 540) % 360) - 180
+        if d < pts[0][0] or d > pts[-1][0]:
+            return None
+        for (d0, e0), (d1, e1) in zip(pts, pts[1:]):
+            if d0 <= d <= d1:
+                return e0 if d1 == d0 else e0 + (e1 - e0) * (d - d0) / (d1 - d0)
+        return pts[0][1]
+
+    # ---------------------------------------------------- Assistent (fährt nichts)
+    def teach_points(self) -> list[dict]:
+        return list(self.data.get("shade_teach") or [])
+
+    def teach_add(self, kind: str) -> dict:
+        """Merkt sich, wo die Sonne gerade steht: „in“ = scheint herein, „out“ = ist weg."""
+        sun = self.sun_position()
+        if sun is None:
+            raise ServiceValidationError("Sonnenstand (sun.sun) nicht verfügbar.")
+        point = {"t": dt_util.now().isoformat(timespec="seconds"), "kind": kind, "az": round(sun[0], 1), "el": round(sun[1], 1)}
+        self.data["shade_teach"] = (self.teach_points() + [point])[-SHADE_TEACH_MAX:]
+        self._save()
+        return point
+
+    def teach_remove(self, index: int | None) -> None:
+        points = self.teach_points()
+        if index is None:
+            points = []
+        elif 0 <= index < len(points):
+            points.pop(index)
+        self.data["shade_teach"] = points
+        self._save()
 
     def shade_lux_value(self) -> float | None:
         sensor = self.shade_lux_sensor or self.lux_sensor

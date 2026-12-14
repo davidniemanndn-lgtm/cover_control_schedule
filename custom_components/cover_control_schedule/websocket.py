@@ -13,9 +13,26 @@ from homeassistant import data_entry_flow
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_COVER_ENTITY, CONF_KIND, CONF_SETTINGS_USERS, CTX_ADMIN, CTX_CARD, DOMAIN, KIND_HUB
+from .const import (
+    CONF_COVER_ENTITY,
+    CONF_KIND,
+    CONF_SETTINGS_USERS,
+    CONF_SHADE,
+    CONF_SHADE_AZIMUTH,
+    CONF_SHADE_ELEV_MAX,
+    CONF_SHADE_ELEV_MIN,
+    CONF_SHADE_HORIZON,
+    CONF_SHADE_RANGE_LEFT,
+    CONF_SHADE_RANGE_RIGHT,
+    CTX_ADMIN,
+    CTX_CARD,
+    DOMAIN,
+    KIND_HUB,
+)
+from .coordinator import normalize_horizon
 
 
 def hub_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -168,7 +185,123 @@ async def ws_settings_set(hass: HomeAssistant, connection: websocket_api.ActiveC
         _abort(hass, flow_id)
 
 
+# ------------------------------------------------------------ Beschattungs-Assistent
+# Hilft beim Einstellen von Fensterrichtung, Sonnenbereich und Horizont. Er fährt nie eine
+# Jalousie; „Übernehmen“ schreibt nur die Beschattungs-Optionen (danach lädt der Eintrag neu).
+def _coordinator(hass: HomeAssistant, entry: ConfigEntry):
+    return hass.data.get(DOMAIN, {}).get(entry.entry_id)
+
+
+def _shade_state(coord) -> dict:
+    return {
+        "shade": coord.shade,
+        "azimuth": coord.shade_azimuth,
+        "left": coord.shade_left,
+        "right": coord.shade_right,
+        "elev_min": coord.shade_elev_min,
+        "elev_max": coord.shade_elev_max,
+        "horizon": coord.shade_horizon,
+        "teach": coord.teach_points(),
+    }
+
+
+async def _shade_target(hass: HomeAssistant, connection, msg: dict):
+    if not may_edit(hass, connection.user):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Keine Berechtigung für die Einstellungen.")
+        return None, None
+    entry = _target(hass, msg)
+    coord = _coordinator(hass, entry) if entry and not msg.get("hub") else None
+    if coord is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Jalousie nicht gefunden oder nicht geladen.")
+        return None, None
+    return entry, coord
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/shade/get", vol.Required("entity_id"): cv.entity_id})
+@websocket_api.async_response
+async def ws_shade_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    entry, coord = await _shade_target(hass, connection, msg)
+    if coord:
+        connection.send_result(msg["id"], _shade_state(coord))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/shade/teach",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("kind"): vol.In(["in", "out", "remove", "clear"]),
+        vol.Optional("index"): vol.Coerce(int),
+    }
+)
+@websocket_api.async_response
+async def ws_shade_teach(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Messpunkt merken („in“/„out“) oder löschen. Fährt nichts."""
+    entry, coord = await _shade_target(hass, connection, msg)
+    if not coord:
+        return
+    try:
+        if msg["kind"] in ("in", "out"):
+            coord.teach_add(msg["kind"])
+        else:
+            coord.teach_remove(msg.get("index") if msg["kind"] == "remove" else None)
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, str(err))
+        return
+    connection.send_result(msg["id"], _shade_state(coord))
+
+
+_DEG = vol.All(vol.Coerce(int), vol.Range(min=0, max=359))
+_SIDE = vol.All(vol.Coerce(int), vol.Range(min=0, max=90))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/shade/apply",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Optional("azimuth"): _DEG,
+        vol.Optional("left"): _SIDE,
+        vol.Optional("right"): _SIDE,
+        vol.Optional("elev_min"): _SIDE,
+        vol.Optional("elev_max"): _SIDE,
+        vol.Optional("horizon"): vol.Any(None, [list]),
+        vol.Optional("shade"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_shade_apply(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Vorschlag des Assistenten in die Optionen schreiben. Nur genannte Werte ändern sich;
+    `horizon: null` löscht die Horizontlinie."""
+    entry, coord = await _shade_target(hass, connection, msg)
+    if not coord:
+        return
+    opts = dict(entry.options)
+    for key, conf in (
+        ("azimuth", CONF_SHADE_AZIMUTH),
+        ("left", CONF_SHADE_RANGE_LEFT),
+        ("right", CONF_SHADE_RANGE_RIGHT),
+        ("elev_min", CONF_SHADE_ELEV_MIN),
+        ("elev_max", CONF_SHADE_ELEV_MAX),
+    ):
+        if key in msg:
+            opts[conf] = msg[key]
+    if opts.get(CONF_SHADE_ELEV_MAX) is not None and opts.get(CONF_SHADE_ELEV_MIN) is not None:
+        opts[CONF_SHADE_ELEV_MAX] = max(opts[CONF_SHADE_ELEV_MIN], opts[CONF_SHADE_ELEV_MAX])
+    if "horizon" in msg:
+        horizon = normalize_horizon(msg["horizon"])
+        if horizon:
+            opts[CONF_SHADE_HORIZON] = horizon
+        else:
+            opts.pop(CONF_SHADE_HORIZON, None)
+    if "shade" in msg:
+        opts[CONF_SHADE] = msg["shade"]
+    hass.config_entries.async_update_entry(entry, options=opts)
+    connection.send_result(msg["id"], {"result": "saved"})
+
+
 @callback
 def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings_get)
     websocket_api.async_register_command(hass, ws_settings_set)
+    websocket_api.async_register_command(hass, ws_shade_get)
+    websocket_api.async_register_command(hass, ws_shade_teach)
+    websocket_api.async_register_command(hass, ws_shade_apply)

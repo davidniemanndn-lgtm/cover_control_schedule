@@ -9,7 +9,7 @@
  */
 (() => {
   const DOMAIN = "cover_control_schedule";
-  const VERSION = "2026.12.21";
+  const VERSION = "2026.12.22";
 
   // ------------------------------------------------------------------ Texte
   const TEXTS = {
@@ -302,7 +302,7 @@
           <div class="tt"><div class="t1">${esc(t.settings)}</div><div class="t2">${esc(title || "")}</div></div>
           <div class="x" data-act="close" title="${esc(t.close)}"><ha-icon icon="mdi:close"></ha-icon></div></div>
         <div class="body"><div class="desc">${esc(t.settings_loading)}</div></div>
-        <div class="foot"><button data-act="close">${esc(t.cancel)}</button><button class="primary" data-act="save" disabled>${esc(t.save)}</button></div>
+        <div class="foot">${target !== "hub" ? `<button data-act="wizard" style="margin-right:auto">☀ ${esc(wtxt(hass).title)}</button>` : ""}<button data-act="close">${esc(t.cancel)}</button><button class="primary" data-act="save" disabled>${esc(t.save)}</button></div>
       </div>`;
       this._body = this.shadowRoot.querySelector(".body");
       this._save = this.shadowRoot.querySelector('[data-act="save"]');
@@ -313,6 +313,7 @@
         if (el.dataset.act === "close") this.close();
         else if (el.dataset.act === "save") this._submit();
         else if (el.dataset.act === "choice") this._submit(el.dataset.choice);
+        else if (el.dataset.act === "wizard") { this.close(); openShadeWizard(this._hass, this._target, this._title); }
       });
       this.addEventListener("click", (e) => { if (e.composedPath()[0] === this) this.close(); });
       this._onKey = (e) => { if (e.key === "Escape") this.close(); };
@@ -421,6 +422,671 @@
   }
   if (!customElements.get("ccs-settings-dialog")) customElements.define("ccs-settings-dialog", CcsSettingsDialog);
   const openSettings = (hass, target, title) => document.createElement("ccs-settings-dialog").open(hass, target, title);
+
+  // ------------------------------------------------------------------ Beschattungs-Assistent
+  // Zwei Wege, frei wählbar: „Sonne antippen“ (Messpunkte an ein paar Tagen) und „Foto mit Kompass“
+  // (Sonnenbahnen im Kamerabild, Horizontlinie nachtippen). Der Assistent fährt nie eine Jalousie;
+  // „Übernehmen“ schreibt nur die Beschattungs-Optionen.
+  const WTEXTS = {
+    de: {
+      title: "Beschattungs-Assistent",
+      intro: "Wie möchtest du die Beschattung einrichten? Der Assistent fährt keine Jalousie. Er schlägt Werte vor, die du prüfen, ändern und übernehmen kannst.",
+      m_teach: "Sonne antippen",
+      m_teach_d: "An ein paar Tagen antippen, wann die Sonne anfängt und aufhört, aufs Fenster zu scheinen. Daraus ergeben sich Sonnenbereich und größte Sonnenhöhe (z. B. Dachüberstand). Ohne Handy-Sensoren.",
+      m_photo: "Foto mit Kompass",
+      m_photo_d: "Handy aus dem Fenster halten: Das Bild zeigt die Sonnenbahnen, du tippst die Kante zum Himmel nach (Dächer, Bäume). Braucht eine HTTPS-Adresse und ein Handy mit Kompass.",
+      current: "Aktuell", cur_line: "Fenster {az}° · Bereich {from}°–{to}° · Sonnenhöhe {emin}°–{emax}°",
+      horizon_n: "Horizontlinie: {n} Punkte", horizon_none: "Keine Horizontlinie", horizon_del: "Horizontlinie entfernen",
+      shade_on: "Beschattung ist eingeschaltet.", shade_off: "Beschattung ist ausgeschaltet.",
+      back: "Zurück", close: "Schließen",
+      sun_now: "Sonne jetzt: Richtung {az}°, Höhe {el}°", sun_down: "Die Sonne steht gerade unter dem Horizont.",
+      t_in: "Sonne scheint jetzt herein", t_out: "Sonne ist jetzt weg", in_s: "herein", out_s: "weg",
+      teach_hint: "Am genauesten wird es, wenn du tippst, sobald die Sonne anfängt oder aufhört, aufs Fenster zu scheinen – an verschiedenen Tagen und Tageszeiten. Gespeichert wird der Sonnenstand aus Home Assistant.",
+      points: "Messungen", no_points: "Noch keine Messungen.", clear_all: "Alle löschen", clear_q: "Alle Messungen löschen?",
+      suggestion: "Vorschlag", basis: "Aus {n} Messungen an {d} Tagen.", no_sugg: "Noch kein Vorschlag – erst Messungen sammeln.",
+      sugg_note: "Ein Bereich ändert sich erst, wenn es dort Messungen gibt: links durch „herein“, rechts durch „weg“, die größte Höhe durch „weg“ und „herein“ am selben Tag (z. B. Dachüberstand mittags).",
+      f_az: "Fensterrichtung (°)", f_left: "Bereich links (°)", f_right: "Bereich rechts (°)", f_emin: "Sonnenhöhe min. (°)", f_emax: "Sonnenhöhe max. (°)",
+      f_shade: "Beschattung einschalten", f_horizon: "Horizontlinie mit {n} Punkten übernehmen",
+      apply: "Übernehmen", applied: "Übernommen – die Jalousie lädt die Einstellungen neu.", error: "Fehler",
+      no_https: "Kamera und Kompass gibt der Browser nur über eine HTTPS-Adresse frei. Öffne Home Assistant über deine HTTPS-Adresse und starte den Assistenten dort.",
+      no_cam: "Der Browser stellt hier keine Kamera bereit.", cam_error: "Kamera nicht verfügbar",
+      photo_steps: "1. Handy senkrecht halten, Kamera gerade aus dem Fenster.\n2. „Aufnehmen“.\n3. Ist die Sonne im Bild: „Sonne antippen“ und auf die Sonne tippen – das gleicht den Kompass ab.\n4. „Horizont tippen“: von links nach rechts auf die Kante zum Himmel tippen (Dächer, Bäume).\n5. Für mehr Blickwinkel ein weiteres Foto nach links oder rechts gedreht aufnehmen.",
+      start_cam: "Kamera starten", capture: "Aufnehmen", more: "Weiteres Foto", mode_h: "Horizont tippen", mode_s: "Sonne antippen", undo: "Letzten Punkt entfernen",
+      fov: "Bildwinkel", heading: "Blickrichtung {h}° · Neigung {p}°", no_compass: "Kein Kompass gefunden – bitte im Foto die Sonne antippen.",
+      calibrated: "Abgeglichen: Richtung {dh}°, Neigung {dp}°", sun_hidden: "Die Sonne stand beim Foto unter dem Horizont.", tap_sun: "Jetzt auf die Sonne im Bild tippen.",
+      legend: "Gelb: Sonnenbahn heute (mit Uhrzeit) · Orange: 21. Juni · Blau: 21. Dezember · Weiß gestrichelt: Horizontlinie · Kreis: Sonne",
+      photo_sugg: "Die Fensterrichtung kommt aus dem ersten Foto, die Horizontlinie aus deinen Punkten. Sonnenbereich und -höhe bleiben, wie sie sind.",
+    },
+    en: {
+      title: "Shading assistant",
+      intro: "How do you want to set up shading? The assistant never moves a cover. It suggests values you can check, change and apply.",
+      m_teach: "Tap the sun",
+      m_teach_d: "On a few days, tap when the sun starts and stops shining on the window. This gives the sun range and the highest sun elevation (e.g. roof overhang). No phone sensors needed.",
+      m_photo: "Photo with compass",
+      m_photo_d: "Hold the phone out of the window: the picture shows the sun paths and you tap along the edge of the sky (roofs, trees). Needs an HTTPS address and a phone with a compass.",
+      current: "Current", cur_line: "Window {az}° · range {from}°–{to}° · sun elevation {emin}°–{emax}°",
+      horizon_n: "Horizon line: {n} points", horizon_none: "No horizon line", horizon_del: "Remove horizon line",
+      shade_on: "Shading is on.", shade_off: "Shading is off.",
+      back: "Back", close: "Close",
+      sun_now: "Sun now: direction {az}°, elevation {el}°", sun_down: "The sun is below the horizon right now.",
+      t_in: "Sun is shining in now", t_out: "Sun is gone now", in_s: "in", out_s: "gone",
+      teach_hint: "Most accurate when you tap as soon as the sun starts or stops shining on the window – on different days and at different times. The sun position from Home Assistant is stored.",
+      points: "Measurements", no_points: "No measurements yet.", clear_all: "Delete all", clear_q: "Delete all measurements?",
+      suggestion: "Suggestion", basis: "From {n} measurements on {d} days.", no_sugg: "No suggestion yet – collect measurements first.",
+      sugg_note: "A limit only changes once there are measurements for it: left via “in”, right via “gone”, the highest elevation via “gone” and “in” on the same day (e.g. roof overhang at noon).",
+      f_az: "Window direction (°)", f_left: "Range left (°)", f_right: "Range right (°)", f_emin: "Sun elevation min. (°)", f_emax: "Sun elevation max. (°)",
+      f_shade: "Turn shading on", f_horizon: "Apply horizon line with {n} points",
+      apply: "Apply", applied: "Applied – the cover is reloading its settings.", error: "Error",
+      no_https: "The browser only allows camera and compass on an HTTPS address. Open Home Assistant via your HTTPS address and start the assistant there.",
+      no_cam: "The browser does not provide a camera here.", cam_error: "Camera not available",
+      photo_steps: "1. Hold the phone upright, camera straight out of the window.\n2. “Capture”.\n3. If the sun is in the picture: “Tap the sun” and tap it – this corrects the compass.\n4. “Tap horizon”: tap from left to right along the edge of the sky (roofs, trees).\n5. For a wider view add another photo turned left or right.",
+      start_cam: "Start camera", capture: "Capture", more: "Another photo", mode_h: "Tap horizon", mode_s: "Tap the sun", undo: "Remove last point",
+      fov: "Field of view", heading: "Direction {h}° · tilt {p}°", no_compass: "No compass found – please tap the sun in the photo.",
+      calibrated: "Corrected: direction {dh}°, tilt {dp}°", sun_hidden: "The sun was below the horizon when the photo was taken.", tap_sun: "Now tap the sun in the picture.",
+      legend: "Yellow: sun path today (with time) · orange: 21 June · blue: 21 December · white dashed: horizon line · circle: sun",
+      photo_sugg: "The window direction comes from the first photo, the horizon line from your points. Sun range and elevation stay as they are.",
+    },
+  };
+  const wtxt = (hass) => WTEXTS[lang(hass)];
+  const RAD = Math.PI / 180;
+  const norm360 = (a) => ((a % 360) + 360) % 360;
+  const adiff = (a, b) => ((a - b + 540) % 360) - 180;
+  const clampI = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
+
+  /** Sonnenstand: Richtung ab Nord im Uhrzeigersinn und Höhe (mit Refraktion), auf etwa 0,3° genau. */
+  function sunPos(date, lat, lon) {
+    const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+    const L = norm360(280.46 + 0.9856474 * n);
+    const g = norm360(357.528 + 0.9856003 * n) * RAD;
+    const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD;
+    const eps = (23.439 - 0.0000004 * n) * RAD;
+    const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+    const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    const ha = norm360(280.46061837 + 360.98564736629 * n + lon) * RAD - ra;
+    const la = lat * RAD;
+    let el = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) / RAD;
+    const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(la) - Math.sin(la) * Math.cos(ha)) / RAD;
+    if (el > -1) el += 1.02 / Math.tan((el + 10.3 / (el + 5.11)) * RAD) / 60;
+    return { az: norm360(az), el };
+  }
+
+  /** Vorschlag aus den Messpunkten „herein“/„weg“. Zwischen „herein“ und „weg“ am selben Tag schien
+   *  die Sonne aufs Fenster, zwischen „weg“ und „herein“ nicht. Grenzen ändern sich nur mit Belegen. */
+  function teachSuggest(points, cur, lat, lon) {
+    if (!points?.length) return null;
+    const byDay = {};
+    for (const p of points) (byDay[String(p.t).slice(0, 10)] ||= []).push(p);
+    const hits = [], misses = [];
+    for (const list of Object.values(byDay)) {
+      list.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+      list.forEach((p, i) => {
+        hits.push({ az: p.az, el: p.el });
+        const q = list[i + 1];
+        if (!q) return;
+        const into = p.kind === "in" && q.kind === "out" ? hits : p.kind === "out" && q.kind === "in" ? misses : null;
+        if (!into) return;
+        for (let t = Date.parse(p.t) + 300000; t < Date.parse(q.t); t += 300000) into.push(sunPos(new Date(t), lat, lon));
+      });
+    }
+    let center = cur.azimuth;
+    let ds = hits.map((h) => adiff(h.az, center));
+    if (Math.max(...ds.map(Math.abs)) > 90) {
+      center = norm360(center + (Math.min(...ds) + Math.max(...ds)) / 2);
+      ds = hits.map((h) => adiff(h.az, center));
+    }
+    const dMin = Math.min(...ds), dMax = Math.max(...ds);
+    const evIn = points.filter((p) => p.kind === "in").map((p) => adiff(p.az, center));
+    const evOut = points.filter((p) => p.kind === "out").map((p) => adiff(p.az, center));
+    const left = evIn.some((d) => d <= dMin + 1) ? clampI(Math.ceil(-dMin) + 2, 0, 90) : cur.left;
+    const right = evOut.some((d) => d >= dMax - 1) ? clampI(Math.ceil(dMax) + 2, 0, 90) : cur.right;
+    const elMax = Math.max(...hits.map((h) => h.el));
+    const blockedHigh = misses.some((m) => m.el > elMax + 1 && adiff(m.az, center) >= -left && adiff(m.az, center) <= right);
+    const emax = blockedHigh ? clampI(Math.ceil(elMax) + 2, cur.elev_min, 90) : cur.elev_max;
+    return {
+      azimuth: Math.round(norm360(center)), left, right, elev_min: cur.elev_min, elev_max: emax,
+      n: points.length, days: Object.keys(byDay).length,
+    };
+  }
+
+  class CcsShadeWizard extends HTMLElement {
+    open(hass, entity, title) {
+      this._hass = hass;
+      this._entity = entity;
+      this._page = "start";
+      this._cal = { dh: 0, dp: 0 };
+      this._fov = 66;
+      this._photos = [];
+      this._photo = null;
+      this._taps = [];
+      this._tapMode = "horizon";
+      const w = wtxt(hass);
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = `<style>
+        :host { position: fixed; inset: 0; z-index: 10002; display: flex; align-items: center; justify-content: center;
+          padding: 12px; box-sizing: border-box; background: rgba(0, 0, 0, 0.55); }
+        .dlg { width: 100%; max-width: 760px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; box-sizing: border-box;
+          border-radius: 24px; overflow: hidden; color: var(--primary-text-color);
+          background: var(--ha-card-background, var(--card-background-color, #1c1c1e)); border: 1px solid var(--divider-color);
+          box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.7); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); }
+        .head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--divider-color); }
+        .head ha-icon { color: var(--primary-color); }
+        .head .tt { flex: 1; min-width: 0; }
+        .head .t1 { font-size: 1.15rem; font-weight: 600; }
+        .head .t2 { font-size: 0.85rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .x { cursor: pointer; padding: 6px; border-radius: 50%; display: flex; }
+        .body { padding: 8px 18px 16px; overflow-y: auto; flex: 1; }
+        .desc { color: var(--secondary-text-color); font-size: 0.9rem; margin: 8px 0 12px; white-space: pre-line; }
+        .box { border: 1px solid var(--divider-color); border-radius: 14px; padding: 10px 12px; margin: 10px 0; font-size: 0.92rem; }
+        .choice { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+        .choice:hover { background: color-mix(in srgb, var(--primary-color) 8%, transparent); }
+        .choice ha-icon { color: var(--primary-color); margin-top: 2px; }
+        .ct { font-weight: 600; margin-bottom: 2px; }
+        .cd { color: var(--secondary-text-color); font-size: 0.88rem; }
+        h4 { margin: 16px 0 6px; font-size: 0.95rem; }
+        .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+        .pts { font-size: 0.88rem; }
+        .pt { display: flex; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--divider-color) 60%, transparent); }
+        .pt span:first-child { flex: 1; }
+        .del { cursor: pointer; color: var(--secondary-text-color); padding: 0 6px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+        label.f { display: flex; flex-direction: column; font-size: 0.82rem; color: var(--secondary-text-color); gap: 3px; }
+        input[type=number] { font: inherit; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--divider-color);
+          background: var(--secondary-background-color, transparent); color: var(--primary-text-color); }
+        label.c { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 0.92rem; }
+        .cv { text-align: center; margin: 8px 0; }
+        .cv canvas { max-width: 100%; max-height: 58vh; border-radius: 12px; background: #000; touch-action: manipulation; }
+        .stat, .legend { font-size: 0.84rem; color: var(--secondary-text-color); }
+        .msg { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 0.92rem; white-space: pre-line; }
+        .msg.err { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent); }
+        .msg.ok { color: var(--success-color, #43a047); background: color-mix(in srgb, var(--success-color, #43a047) 12%, transparent); }
+        .msg.info { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+        .foot { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--divider-color); }
+        button { font: inherit; font-weight: 500; cursor: pointer; border-radius: 12px; padding: 8px 14px; border: 1px solid var(--divider-color);
+          background: none; color: var(--primary-text-color); }
+        button.primary, button.on { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+        button:disabled { opacity: 0.5; cursor: default; }
+      </style>
+      <div class="dlg" role="dialog" aria-modal="true">
+        <div class="head"><ha-icon icon="mdi:sun-angle-outline"></ha-icon>
+          <div class="tt"><div class="t1">${esc(w.title)}</div><div class="t2">${esc(title || "")}</div></div>
+          <div class="x" data-act="close" title="${esc(w.close)}"><ha-icon icon="mdi:close"></ha-icon></div></div>
+        <div class="body"><div class="desc">…</div></div>
+        <div class="foot"></div>
+      </div>`;
+      this._body = this.shadowRoot.querySelector(".body");
+      this._foot = this.shadowRoot.querySelector(".foot");
+      this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+      this.shadowRoot.addEventListener("input", (e) => this._onInput(e));
+      this.addEventListener("click", (e) => { if (e.composedPath()[0] === this) this.close(); });
+      this._onKey = (e) => { if (e.key === "Escape") this.close(); };
+      window.addEventListener("keydown", this._onKey);
+      (document.querySelector("home-assistant")?.shadowRoot || document.body).appendChild(this);
+      this._timer = setInterval(() => { if (this._page === "teach") this._sunLine(); }, 30000);
+      this._load();
+    }
+
+    close() {
+      this._stopStream();
+      this._stopOri();
+      clearInterval(this._timer);
+      window.removeEventListener("keydown", this._onKey);
+      this.remove();
+    }
+
+    get _lat() { return this._hass.config?.latitude ?? 0; }
+    get _lon() { return this._hass.config?.longitude ?? 0; }
+    _ws(type, extra) { return this._hass.callWS({ type: `${DOMAIN}/shade/${type}`, entity_id: this._entity, ...(extra || {}) }); }
+
+    async _load() {
+      try {
+        this._state = await this._ws("get");
+        this._render();
+      } catch (e) {
+        this._body.innerHTML = `<div class="msg err">${esc(wtxt(this._hass).error)}: ${esc(e?.message || e)}</div>`;
+      }
+    }
+
+    _render() {
+      const w = wtxt(this._hass);
+      const s = this._state;
+      this._foot.innerHTML = this._page === "start"
+        ? `<button data-act="close">${esc(w.close)}</button>`
+        : `<button data-act="back">${esc(w.back)}</button>`;
+      if (this._page === "start") {
+        const hz = s.horizon?.length || 0;
+        this._body.innerHTML = `<div class="desc">${esc(w.intro)}</div>
+          <div class="box"><b>${esc(w.current)}</b><br>${esc(fmt(w.cur_line, {
+            az: s.azimuth, from: norm360(s.azimuth - s.left), to: norm360(s.azimuth + s.right), emin: s.elev_min, emax: s.elev_max }))}
+            <br>${esc(s.shade ? w.shade_on : w.shade_off)}
+            <div class="row">${esc(hz ? fmt(w.horizon_n, { n: hz }) : w.horizon_none)}
+              ${hz ? `<button data-act="del-horizon">${esc(w.horizon_del)}</button>` : ""}</div>
+            <div class="note"></div></div>
+          <div class="box choice" data-act="p-teach"><ha-icon icon="mdi:gesture-tap"></ha-icon>
+            <div><div class="ct">${esc(w.m_teach)}</div><div class="cd">${esc(w.m_teach_d)}</div></div></div>
+          <div class="box choice" data-act="p-photo"><ha-icon icon="mdi:camera-outline"></ha-icon>
+            <div><div class="ct">${esc(w.m_photo)}</div><div class="cd">${esc(w.m_photo_d)}</div></div></div>`;
+      } else if (this._page === "teach") {
+        this._renderTeach();
+      } else {
+        this._renderPhoto();
+      }
+    }
+
+    // ---------------------------------------------------------------- Sonne antippen
+    _sunLine() {
+      const el = this._body.querySelector(".sunnow");
+      if (!el) return;
+      const w = wtxt(this._hass);
+      const s = sunPos(new Date(), this._lat, this._lon);
+      const up = s.el > 0;
+      el.textContent = up ? fmt(w.sun_now, { az: Math.round(s.az), el: Math.round(s.el) }) : w.sun_down;
+      this._body.querySelectorAll('[data-act="t-in"],[data-act="t-out"]').forEach((b) => { b.disabled = !up; });
+    }
+
+    _renderTeach() {
+      const w = wtxt(this._hass);
+      const s = this._state;
+      const pts = (s.teach || []).map((p, i) => ({ ...p, i })).reverse();
+      const sugg = teachSuggest(s.teach, s, this._lat, this._lon);
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(this._hass.locale?.language || undefined, { dateStyle: "short", timeStyle: "short" }); };
+      this._body.innerHTML = `
+        <div class="box"><div class="sunnow"></div>
+          <div class="row"><button class="primary" data-act="t-in">☀ ${esc(w.t_in)}</button><button data-act="t-out">${esc(w.t_out)}</button></div>
+          <div class="desc">${esc(w.teach_hint)}</div></div>
+        <h4>${esc(w.points)}</h4>
+        <div class="pts">${pts.length ? pts.map((p) => `<div class="pt"><span>${esc(when(p.t))} · ${esc(p.kind === "in" ? w.in_s : w.out_s)}</span>
+          <span>${esc(Math.round(p.az))}° / ${esc(Math.round(p.el))}°</span><span class="del" data-act="t-del" data-i="${p.i}">✕</span></div>`).join("")
+          : esc(w.no_points)}</div>
+        ${pts.length ? `<div class="row"><button data-act="t-clear">${esc(w.clear_all)}</button></div>` : ""}
+        <h4>${esc(w.suggestion)}</h4>
+        ${sugg ? `<div class="desc">${esc(fmt(w.basis, { n: sugg.n, d: sugg.days }))}\n${esc(w.sugg_note)}</div>${this._formHtml(sugg, null)}`
+          : `<div class="desc">${esc(w.no_sugg)}</div>`}
+        <div class="note"></div>`;
+      this._sunLine();
+    }
+
+    _formHtml(v, horizonN) {
+      const w = wtxt(this._hass);
+      const f = (k, label, max) => `<label class="f">${esc(label)}<input type="number" min="0" max="${max}" step="1" data-f="${k}" value="${esc(v[k])}"></label>`;
+      return `<div class="grid">${f("azimuth", w.f_az, 359)}${f("left", w.f_left, 90)}${f("right", w.f_right, 90)}${f("elev_min", w.f_emin, 90)}${f("elev_max", w.f_emax, 90)}</div>
+        ${horizonN ? `<label class="c"><input type="checkbox" data-f="horizon" checked>${esc(fmt(w.f_horizon, { n: horizonN }))}</label>` : ""}
+        <label class="c"><input type="checkbox" data-f="shade" ${this._state.shade ? "checked" : ""}>${esc(w.f_shade)}</label>
+        <div class="row"><button class="primary" data-act="apply">${esc(w.apply)}</button></div>`;
+    }
+
+    _note(cls, text) {
+      const n = this._body.querySelector(".note");
+      if (!n) return;
+      n.className = `note${cls ? ` msg ${cls}` : ""}`;
+      n.textContent = text || "";
+    }
+
+    async _teach(kind, index) {
+      try {
+        this._state = await this._ws("teach", { kind, ...(index !== undefined ? { index } : {}) });
+        this._renderTeach();
+      } catch (e) {
+        this._note("err", `${wtxt(this._hass).error}: ${e?.message || e}`);
+      }
+    }
+
+    async _apply() {
+      const w = wtxt(this._hass);
+      const val = (k) => this._body.querySelector(`[data-f="${k}"]`);
+      const msg = {};
+      for (const k of ["azimuth", "left", "right", "elev_min", "elev_max"]) {
+        const n = Number(val(k)?.value);
+        if (Number.isFinite(n)) msg[k] = k === "azimuth" ? Math.round(norm360(n)) : clampI(n, 0, 90);
+      }
+      msg.shade = !!val("shade")?.checked;
+      if (val("horizon")?.checked) msg.horizon = this._horizon().map((p) => [Math.round(p.az * 10) / 10, Math.round(Math.max(0, p.el) * 10) / 10]);
+      const btn = this._body.querySelector('[data-act="apply"]');
+      if (btn) btn.disabled = true;
+      try {
+        await this._ws("apply", msg);
+        this._note("ok", w.applied);
+        setTimeout(() => this._reload(), 1500);
+      } catch (e) {
+        this._note("err", `${w.error}: ${e?.message || e}`);
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    /** Nach dem Übernehmen lädt der Eintrag neu; danach den neuen Stand holen. */
+    async _reload(tries = 5) {
+      try {
+        this._state = await this._ws("get");
+        if (this._page !== "photo") this._render();
+      } catch (e) {
+        if (tries > 0 && this.isConnected) setTimeout(() => this._reload(tries - 1), 1500);
+      }
+    }
+
+    // ---------------------------------------------------------------- Foto mit Kompass
+    _renderPhoto() {
+      const w = wtxt(this._hass);
+      if (!window.isSecureContext) { this._body.innerHTML = `<div class="msg info">${esc(w.no_https)}</div>`; return; }
+      if (!navigator.mediaDevices?.getUserMedia) { this._body.innerHTML = `<div class="msg info">${esc(w.no_cam)}</div>`; return; }
+      this._body.innerHTML = `<div class="desc">${esc(w.photo_steps)}</div>
+        <div class="stat"></div>
+        <div class="cv"><canvas width="640" height="480"></canvas></div>
+        <div class="row ctl"></div>
+        <div class="row"><label class="c">${esc(w.fov)} <input type="range" min="40" max="90" step="1" value="${this._fov}" data-in="fov"></label><span class="fovv">${this._fov}°</span></div>
+        <div class="legend">${esc(w.legend)}</div>
+        <div class="sugg"></div>
+        <div class="note"></div>`;
+      this._cv = this._body.querySelector("canvas");
+      this._cv.addEventListener("click", (e) => this._onCanvas(e));
+      this._renderCtl();
+      this._renderSugg();
+      this._redraw();
+    }
+
+    _renderCtl() {
+      const el = this._body.querySelector(".ctl");
+      if (!el) return;
+      const w = wtxt(this._hass);
+      if (this._live) el.innerHTML = `<button class="primary" data-act="c-capture">${esc(w.capture)}</button>`;
+      else if (!this._photo) el.innerHTML = `<button class="primary" data-act="c-start">${esc(w.start_cam)}</button>`;
+      else el.innerHTML = `<button class="${this._tapMode === "horizon" ? "on" : ""}" data-act="c-mode-h">${esc(w.mode_h)}</button>
+        <button class="${this._tapMode === "sun" ? "on" : ""}" data-act="c-mode-s">${esc(w.mode_s)}</button>
+        <button data-act="c-undo" ${this._taps.length ? "" : "disabled"}>${esc(w.undo)}</button>
+        <button data-act="c-start">${esc(w.more)}</button>`;
+    }
+
+    _renderSugg() {
+      const el = this._body.querySelector(".sugg");
+      if (!el) return;
+      const w = wtxt(this._hass);
+      if (!this._photos.length) { el.innerHTML = ""; return; }
+      const s = this._state;
+      const v = { azimuth: Math.round(this._winAz()), left: s.left, right: s.right, elev_min: s.elev_min, elev_max: s.elev_max };
+      const n = this._taps.length;
+      el.innerHTML = `<h4>${esc(w.suggestion)}</h4><div class="desc">${esc(w.photo_sugg)}</div>${this._formHtml(v, n >= 2 ? n : null)}`;
+    }
+
+    async _startCam() {
+      const w = wtxt(this._hass);
+      try {
+        // iOS fragt die Lage-Sensoren nur nach einem Tippen ab
+        if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+          try { await DeviceOrientationEvent.requestPermission(); } catch (e) { /* ohne Kompass weiter */ }
+        }
+        this._listenOri();
+        this._stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+        });
+        if (!this._video) {
+          this._video = document.createElement("video");
+          this._video.muted = true;
+          this._video.playsInline = true;
+          this._video.setAttribute("playsinline", "");
+        }
+        this._video.srcObject = this._stream;
+        await this._video.play();
+        this._live = true;
+        this._renderCtl();
+        this._loop();
+      } catch (e) {
+        this._stopStream();
+        this._note("err", `${w.cam_error}: ${e?.message || e}`);
+      }
+    }
+
+    _stopStream() {
+      cancelAnimationFrame(this._raf);
+      this._live = false;
+      this._stream?.getTracks().forEach((t) => t.stop());
+      this._stream = null;
+    }
+
+    _listenOri() {
+      if (this._onOri) return;
+      this._oriType = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+      this._onOri = (e) => {
+        if (e.alpha == null || e.beta == null) return;
+        this._ori = {
+          a: e.alpha, b: e.beta, g: e.gamma || 0,
+          abs: e.type === "deviceorientationabsolute" || !!e.absolute,
+          ios: typeof e.webkitCompassHeading === "number" ? e.webkitCompassHeading : null,
+        };
+      };
+      window.addEventListener(this._oriType, this._onOri);
+    }
+
+    _stopOri() {
+      if (this._onOri) window.removeEventListener(this._oriType, this._onOri);
+      this._onOri = null;
+    }
+
+    /** Blickrichtung der Kamera aus den Lage-Sensoren: Achsen rechts/oben/vorn in Ost-Nord-Oben. */
+    _view() {
+      const o = this._ori;
+      if (!o) return { r: [1, 0, 0], u: [0, 0, 1], f: [0, 1, 0], azShift: 0, compass: false };
+      const A = o.a * RAD, B = o.b * RAD, G = o.g * RAD;
+      const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B), cG = Math.cos(G), sG = Math.sin(G);
+      const R = [
+        [cA * cG - sA * sB * sG, -sA * cB, cA * sG + sA * sB * cG],
+        [sA * cG + cA * sB * sG, cA * cB, sA * sG - cA * sB * cG],
+        [-cB * sG, sB, cB * cG],
+      ];
+      const mul = (v) => R.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+      const th = (screen.orientation?.angle ?? window.orientation ?? 0) * RAD;
+      const r = mul([Math.cos(th), -Math.sin(th), 0]);
+      const u = mul([Math.sin(th), Math.cos(th), 0]);
+      const f = mul([0, 0, -1]);
+      // iOS liefert alpha ohne Nordbezug, dafür die Kompassrichtung getrennt
+      const azShift = o.ios != null ? adiff(o.ios, norm360(Math.atan2(f[0], f[1]) / RAD)) : 0;
+      return { r, u, f, azShift, compass: o.abs || o.ios != null };
+    }
+
+    _tan(W, H) {
+      const t = Math.tan((this._fov * RAD) / 2);
+      return W >= H ? { tx: t, ty: (t * H) / W } : { ty: t, tx: (t * W) / H };
+    }
+
+    _proj(az, el, v, W, H) {
+      const a = (az - v.azShift - this._cal.dh) * RAD, e = (el - this._cal.dp) * RAD;
+      const d = [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)];
+      const dot = (p) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+      const cz = dot(v.f);
+      if (cz < 0.05) return null;
+      const { tx, ty } = this._tan(W, H);
+      return { x: W / 2 + (dot(v.r) / cz / tx) * (W / 2), y: H / 2 - (dot(v.u) / cz / ty) * (H / 2) };
+    }
+
+    _unproj(x, y, v, W, H, cal = true) {
+      const { tx, ty } = this._tan(W, H);
+      const cx = ((x - W / 2) / (W / 2)) * tx, cy = (-(y - H / 2) / (H / 2)) * ty;
+      const d = [0, 1, 2].map((i) => cx * v.r[i] + cy * v.u[i] + v.f[i]);
+      const n = Math.hypot(...d);
+      return {
+        az: norm360(Math.atan2(d[0], d[1]) / RAD + v.azShift + (cal ? this._cal.dh : 0)),
+        el: Math.asin(d[2] / n) / RAD + (cal ? this._cal.dp : 0),
+      };
+    }
+
+    /** Fensterrichtung = Blickrichtung des ersten Fotos (mit Abgleich). */
+    _winAz() {
+      const p = this._photos[0];
+      if (!p) return this._state.azimuth;
+      return norm360(Math.atan2(p.v.f[0], p.v.f[1]) / RAD + p.v.azShift + this._cal.dh);
+    }
+
+    /** Horizontpunkte, aus den Tipp-Stellen neu berechnet (Abgleich und Bildwinkel wirken sofort). */
+    _horizon() {
+      const win = this._winAz();
+      return this._taps
+        .map((t) => this._unproj(t.x, t.y, t.p.v, t.p.W, t.p.H))
+        .sort((a, b) => adiff(a.az, win) - adiff(b.az, win));
+    }
+
+    _loop() {
+      if (!this._live) return;
+      const vid = this._video;
+      if (vid?.videoWidth) {
+        const v = this._view();
+        this._draw(vid, v, vid.videoWidth, vid.videoHeight, new Date());
+        this._status(v);
+      }
+      this._raf = requestAnimationFrame(() => this._loop());
+    }
+
+    _status(v) {
+      const el = this._body.querySelector(".stat");
+      if (!el) return;
+      const w = wtxt(this._hass);
+      if (!v.compass && !this._cal.dh) { el.textContent = w.no_compass; return; }
+      el.textContent = fmt(w.heading, {
+        h: Math.round(norm360(Math.atan2(v.f[0], v.f[1]) / RAD + v.azShift + this._cal.dh)),
+        p: Math.round(Math.asin(Math.max(-1, Math.min(1, v.f[2]))) / RAD + this._cal.dp),
+      });
+    }
+
+    _capture() {
+      const vid = this._video;
+      if (!vid?.videoWidth) return;
+      const W = vid.videoWidth, H = vid.videoHeight;
+      const fr = document.createElement("canvas");
+      fr.width = W;
+      fr.height = H;
+      fr.getContext("2d").drawImage(vid, 0, 0, W, H);
+      this._photo = { fr, W, H, v: this._view(), t: new Date() };
+      this._photos.push(this._photo);
+      this._stopStream();
+      this._tapMode = this._photos.length === 1 && !this._photo.v.compass ? "sun" : "horizon";
+      if (this._tapMode === "sun") this._note("info", wtxt(this._hass).tap_sun);
+      this._redraw();
+      this._status(this._photo.v);
+      this._renderCtl();
+      this._renderSugg();
+    }
+
+    _redraw() {
+      const p = this._photo;
+      if (p && this._cv) this._draw(p.fr, p.v, p.W, p.H, p.t);
+    }
+
+    _draw(src, v, W, H, when) {
+      const c = this._cv;
+      if (!c) return;
+      if (c.width !== W) c.width = W;
+      if (c.height !== H) c.height = H;
+      const x = c.getContext("2d");
+      x.drawImage(src, 0, 0, W, H);
+      const lw = Math.max(2, W / 320);
+      x.lineWidth = lw;
+      x.font = `${Math.round(lw * 7)}px sans-serif`;
+      const inFrame = (p) => p && p.x > -W && p.x < 2 * W && p.y > -H && p.y < 2 * H;
+      const y = when.getFullYear();
+      const today = new Date(y, when.getMonth(), when.getDate());
+      for (const [day, col, hours] of [[new Date(y, 5, 21), "#ff9800", false], [new Date(y, 11, 21), "#64b5f6", false], [today, "#ffeb3b", true]]) {
+        x.strokeStyle = col;
+        x.fillStyle = col;
+        x.beginPath();
+        let pen = false;
+        for (let m = 0; m <= 1440; m += 5) {
+          const s = sunPos(new Date(day.getTime() + m * 60000), this._lat, this._lon);
+          const p = s.el > -1 ? this._proj(s.az, s.el, v, W, H) : null;
+          if (inFrame(p)) { if (pen) x.lineTo(p.x, p.y); else x.moveTo(p.x, p.y); pen = true; } else pen = false;
+        }
+        x.stroke();
+        if (hours) {
+          for (let h = 0; h < 24; h++) {
+            const s = sunPos(new Date(day.getTime() + h * 3600000), this._lat, this._lon);
+            const p = s.el > 0 ? this._proj(s.az, s.el, v, W, H) : null;
+            if (!p || p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue;
+            x.beginPath(); x.arc(p.x, p.y, lw * 1.8, 0, 2 * Math.PI); x.fill();
+            x.fillText(`${h}`, p.x + lw * 3, p.y - lw * 3);
+          }
+        }
+      }
+      const sun = sunPos(when, this._lat, this._lon);
+      const sp = sun.el > -1 ? this._proj(sun.az, sun.el, v, W, H) : null;
+      if (sp) { x.strokeStyle = "#ffffff"; x.beginPath(); x.arc(sp.x, sp.y, lw * 7, 0, 2 * Math.PI); x.stroke(); }
+      const hz = this._horizon();
+      x.strokeStyle = "#ffffff";
+      x.fillStyle = "#ffffff";
+      x.setLineDash([lw * 4, lw * 3]);
+      x.beginPath();
+      let pen = false;
+      for (const q of hz) {
+        const p = this._proj(q.az, q.el, v, W, H);
+        if (!inFrame(p)) { pen = false; continue; }
+        if (pen) x.lineTo(p.x, p.y); else x.moveTo(p.x, p.y);
+        pen = true;
+      }
+      x.stroke();
+      x.setLineDash([]);
+      for (const q of hz) {
+        const p = this._proj(q.az, q.el, v, W, H);
+        if (inFrame(p)) { x.beginPath(); x.arc(p.x, p.y, lw * 2.2, 0, 2 * Math.PI); x.fill(); }
+      }
+    }
+
+    _onCanvas(e) {
+      const p = this._photo;
+      if (!p || this._live) return;
+      const w = wtxt(this._hass);
+      const rect = this._cv.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * p.W;
+      const y = ((e.clientY - rect.top) / rect.height) * p.H;
+      if (this._tapMode === "sun") {
+        const s = sunPos(p.t, this._lat, this._lon);
+        if (s.el < 0) { this._note("err", w.sun_hidden); return; }
+        const raw = this._unproj(x, y, p.v, p.W, p.H, false);
+        this._cal = { dh: adiff(s.az, raw.az), dp: s.el - raw.el };
+        this._tapMode = "horizon";
+        this._note("ok", fmt(w.calibrated, { dh: (this._cal.dh >= 0 ? "+" : "") + Math.round(this._cal.dh), dp: (this._cal.dp >= 0 ? "+" : "") + Math.round(this._cal.dp) }));
+        this._status(p.v);
+      } else {
+        this._taps.push({ p, x, y });
+      }
+      this._redraw();
+      this._renderCtl();
+      this._renderSugg();
+    }
+
+    async _onClick(e) {
+      const el = e.composedPath().find((n) => n.dataset?.act);
+      if (!el) return;
+      const act = el.dataset.act;
+      const w = wtxt(this._hass);
+      switch (act) {
+        case "close": this.close(); break;
+        case "back": this._stopStream(); this._page = "start"; this._render(); break;
+        case "p-teach": this._page = "teach"; this._render(); break;
+        case "p-photo": this._page = "photo"; this._render(); break;
+        case "t-in": this._teach("in"); break;
+        case "t-out": this._teach("out"); break;
+        case "t-del": this._teach("remove", Number(el.dataset.i)); break;
+        case "t-clear": if (window.confirm(w.clear_q)) this._teach("clear"); break;
+        case "apply": this._apply(); break;
+        case "del-horizon":
+          try { await this._ws("apply", { horizon: null }); this._note("ok", w.applied); setTimeout(() => this._reload(), 1500); }
+          catch (err) { this._note("err", `${w.error}: ${err?.message || err}`); }
+          break;
+        case "c-start": this._note("", ""); this._startCam(); break;
+        case "c-capture": this._capture(); break;
+        case "c-mode-h": this._tapMode = "horizon"; this._note("", ""); this._renderCtl(); break;
+        case "c-mode-s": this._tapMode = "sun"; this._note("info", w.tap_sun); this._renderCtl(); break;
+        case "c-undo": this._taps.pop(); this._redraw(); this._renderCtl(); this._renderSugg(); break;
+      }
+    }
+
+    _onInput(e) {
+      const el = e.composedPath()[0];
+      if (el?.dataset?.in === "fov") {
+        this._fov = Number(el.value) || 66;
+        const lbl = this._body.querySelector(".fovv");
+        if (lbl) lbl.textContent = `${this._fov}°`;
+        this._redraw();
+        this._renderSugg();
+      }
+    }
+  }
+  if (!customElements.get("ccs-shade-wizard")) customElements.define("ccs-shade-wizard", CcsShadeWizard);
+  const openShadeWizard = (hass, entity, title) => document.createElement("ccs-shade-wizard").open(hass, entity, title);
 
   // Grundlook wie die ezaiot-Karte (Glas-Look mit Neumorphismus):
   // erhabene Flächen (--pz-surface/--pz-raised), eingelassene Bereiche (--pz-inset),

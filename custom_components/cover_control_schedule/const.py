@@ -112,6 +112,10 @@ CONF_SHADE_LUX_SUMMER = "shade_lux_summer"    # 0 = aus; sonst wandert die Schwe
 CONF_SHADE_DELAY = "shade_delay"              # Sekunden über der Schwelle bis zum Beschatten
 CONF_SHADE_RETURN = "shade_return"            # Sekunden ohne Sonne bis zum Zurückfahren
 CONF_SHADE_POSITION = "shade_position"        # % offen
+# Horizontlinie aus dem Foto-Assistenten: [[Richtung, Höhe], …]; Sonne darunter = verdeckt.
+# Fehlt sie, gilt nur die Mindesthöhe (wie bisher). Wird nur vom Assistenten gesetzt.
+CONF_SHADE_HORIZON = "shade_horizon"
+SHADE_TEACH_MAX = 200
 DEFAULT_SHADE_AZIMUTH = 180
 DEFAULT_SHADE_RANGE = 90
 DEFAULT_SHADE_ELEV_MIN = 0
